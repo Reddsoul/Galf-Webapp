@@ -4442,6 +4442,14 @@ function _scanOcrToCourse(ocrData, nineChoice) {
   }
   d.pars = pars18;
 
+  // Expand hole handicaps (stroke index) the same way
+  const h9 = d.handicaps || [];
+  const h18 = new Array(18).fill(null);
+  for (let i = 0; i < 9 && i < h9.length; i++) {
+    h18[offset + i] = h9[i];
+  }
+  d.handicaps = h18;
+
   // Expand tee yardages
   for (const tee of d.tee_boxes || []) {
     const y9 = tee.yardages || [];

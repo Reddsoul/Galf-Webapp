@@ -525,7 +525,7 @@ Tap **Save Course** to write changes. Tap **Cancel** to discard and go back.
 
 ### 5.4 Scanning a Physical Scorecard
 
-Instead of entering course data by hand, you can photograph a real scorecard and let Galf read it: course name, club, pars, every tee box, ratings, slopes, and yardages.
+Instead of entering course data by hand, you can photograph a real scorecard and let Galf read it: course name, club, pars, hole handicaps, every tee box, ratings, slopes, and yardages.
 
 #### One-Time Setup
 
@@ -584,6 +584,7 @@ The scan **never overwrites anything you entered** — it only fills gaps:
 | **Par (per hole)** | you haven't changed that hole's par yet. On a saved course, all pars count as yours and are kept |
 | **Tee boxes** | a tee on the card isn't on the form yet — it's added. Tees are matched by name, ignoring case (`blue` = `Blue`) |
 | **Rating / Slope** | the box is empty |
+| **HCP (per hole)** | that hole's HCP box is empty. If the card has separate men's and ladies' handicap rows, the men's row is used |
 | **Yardage (per hole, per tee)** | that hole's yardage is empty or 0 |
 
 A few details:
@@ -591,7 +592,7 @@ A few details:
 - The starting **White 72.0 / 113** tee on a new course is a placeholder. If you haven't touched it, the scan fills its rating and slope from the card, or removes it if the card has no White tee.
 - Tee names come from the card. When two tees share a color — e.g. **Championship** and **Black**, or a **Blue/White** combo next to **Blue** — each keeps its printed name so they stay separate tee boxes.
 - Holes the scanner couldn't read are left blank rather than guessed, so later holes never shift out of place.
-- Stroke index / handicap per hole is read but not stored — Galf doesn't use it.
+- On a 9-hole card, hole handicaps follow your Front 9 / Back 9 choice like pars and yardages. If some HCP boxes end up blank or repeated, Save will name them — fill them in or clear them all.
 
 #### Reviewing and Saving
 
