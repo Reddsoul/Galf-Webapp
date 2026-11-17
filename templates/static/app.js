@@ -4963,7 +4963,7 @@ function renderSettings(){
       <div class="settings-card">
         <div class="settings-row">
           <div class="settings-row-text">
-            <div class="settings-row-label">Scorecard scanning (OCR)</div>
+            <div class="settings-row-label">Scorecard scanning</div>
             <div class="settings-row-sub">Shows the Scan Card button when adding a course.</div>
           </div>
           ${sw('ocr_enabled', p.ocr_enabled!==false)}
