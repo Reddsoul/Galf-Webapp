@@ -35,7 +35,7 @@ const LEAK_DRILL_MAP = {
 /* ================================================================
    STATE
    ================================================================ */
-const S = {
+const S: GalfState = {
   courses:[], clubs:[], handicap:null, editingClub:null,
   prefs:{theme:'green', ocr_enabled:true, sim_in_handicap:false, entry_mode:'quick', show_hole_hcp:true, home_club:''},
   // Log round
@@ -101,7 +101,7 @@ function showAlert(title, body, btnLabel='OK') {
 /* ================================================================
    API
    ================================================================ */
-async function api(path, opts={}) {
+async function api(path: string, opts: ApiOpts={}) {
   let res;
   try {
     res = await fetch(path, {headers:{'Content-Type':'application/json',...opts.headers},...opts});
@@ -264,7 +264,7 @@ function navCourses() {
 
 function nav(page) {
   document.querySelectorAll('.tab').forEach(t=>{
-    t.classList.toggle('active', t.dataset.tab===page);
+    t.classList.toggle('active', (t as HTMLElement).dataset.tab===page);
   });
   show(page);
 }
@@ -284,7 +284,7 @@ function show(name, {noPush=false}={}) {
   _contentEl.style.overflowY = isEntry ? 'hidden' : '';
   _contentEl.style.height = isEntry ? '100%' : '';
   _contentEl.scrollTop=0;
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
+  document.querySelectorAll<HTMLElement>('.tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
   const isLogging = name==='log-setup'||name==='log-entry'||name==='log-notes'||name==='training-setup'||name==='training'||name==='course-editor';
   _tabbarEl.style.display = isLogging ? 'none' : '';
   _currentPage=name;
@@ -953,15 +953,15 @@ function showStartSessionSheet() {
         <button class="dialog-btn" id="dlg-cancel">Cancel</button>
       </div>
     </div>`);
-  el.querySelector('#dlg-round').onclick  = () => { el.remove(); startLog(); };
-  el.querySelector('#dlg-practice').onclick = () => { el.remove(); startTraining(); };
-  el.querySelector('#dlg-cancel').onclick  = () => el.remove();
+  el.querySelector<HTMLElement>('#dlg-round').onclick  = () => { el.remove(); startLog(); };
+  el.querySelector<HTMLElement>('#dlg-practice').onclick = () => { el.remove(); startTraining(); };
+  el.querySelector<HTMLElement>('#dlg-cancel').onclick  = () => el.remove();
 }
 
 /* ================================================================
    TRAINING SESSION
    ================================================================ */
-let T = { template: [], drillStates: [], date: '', notes: '', selectedCategories: [], selectedClubs: {}, activeCatIdx: 0, wedgeMatrix: {} };
+let T: any = { template: [], drillStates: [], date: '', notes: '', selectedCategories: [], selectedClubs: {}, activeCatIdx: 0, wedgeMatrix: {} };
 const CLUB_ORDER = ['LW','SW','GW','PW','9 Iron','8 Iron','7 Iron','6 Iron','5 Iron','4 Iron','3 Iron','2 Iron','5 Hybrid','4 Hybrid','3 Hybrid','2 Hybrid','7 Wood','5 Wood','3 Wood','Driver'];
 
 async function startTraining() {
@@ -1426,7 +1426,7 @@ function stepCount(idx, delta) {
   state.result = String(next);
   state.completed = next > 0;
   const el = document.getElementById(`step-val-${idx}`);
-  if (el) el.textContent = next;
+  if (el) el.textContent = next as any;
   const circle = document.getElementById(`circle-${idx}`);
   if (circle) circle.className = `drill-circle${state.completed ? ' done' : ''}`;
   _updateDrillCounter();
@@ -1467,7 +1467,7 @@ function pickPitchDist(idx, dist) {
 }
 
 async function saveTrainingSession() {
-  const btn=document.getElementById('btn-save-session');
+  const btn=document.getElementById('btn-save-session') as HTMLButtonElement;
   if(btn){btn.disabled=true;btn.style.opacity='0.6';}
   // ensure template and drills are populated
   if (!T.template.length) {
@@ -1717,7 +1717,7 @@ function renderLogSetup() {
 function setR(el,gid){document.getElementById(gid).querySelectorAll('.radio-opt').forEach(b=>b.classList.remove('active'));el.classList.add('active');}
 
 function lsTypeChanged(){
-  const cb=document.getElementById('ls-serious');
+  const cb=document.getElementById('ls-serious') as HTMLInputElement;
   const row=document.getElementById('ls-serious-row');
   if(S.logType==='scramble'){
     S.logSerious=false;
@@ -1771,12 +1771,12 @@ function _csClubs(){
   }
   for(const g of m.values()) g.courses.sort((a,b)=>(b.last_played||'').localeCompare(a.last_played||'')||a.name.localeCompare(b.name));
   // Home first, then most recently played, then A-Z ("Other" last)
-  return [...m.values()].sort((a,b)=>(isHomeClub(b.club)-isHomeClub(a.club))
-    || b.last.localeCompare(a.last) || (!a.club)-(!b.club) || a.club.localeCompare(b.club));
+  return [...m.values()].sort((a,b)=>((isHomeClub(b.club) as any)-(isHomeClub(a.club) as any))
+    || b.last.localeCompare(a.last) || ((!a.club) as any)-((!b.club) as any) || a.club.localeCompare(b.club));
 }
 function _shortDate(d){
   if(!d) return '';
-  const dt=new Date(d.substring(0,10)+'T12:00:00'); if(isNaN(dt)) return '';
+  const dt=new Date(d.substring(0,10)+'T12:00:00'); if(isNaN(dt as any)) return '';
   const now=new Date();
   return dt.toLocaleDateString(undefined, dt.getFullYear()===now.getFullYear()?{month:'short',day:'numeric'}:{month:'short',year:'numeric'});
 }
@@ -1801,7 +1801,7 @@ function openCourseSheet(){
 function csClose(){ if(_courseSheet){ _courseSheet.remove(); _courseSheet=null; } S.csClub=null; }
 function csRender(){
   const l=document.getElementById('cs-list'); if(!l) return;
-  const q=(document.getElementById('cs-search')?.value||'').trim().toLowerCase();
+  const q=((document.getElementById('cs-search') as HTMLInputElement)?.value||'').trim().toLowerCase();
   l.innerHTML=csBuildListHtml(q);
   l.scrollTop=0;
 }
@@ -1809,7 +1809,7 @@ function csOpenClub(club){
   const g=_csClubs().find(x=>x.club===club); if(!g) return;
   if(g.courses.length===1){ csPick(g.courses[0].name); return; }
   S.csClub=club;
-  const inp=document.getElementById('cs-search'); if(inp) inp.value='';
+  const inp=document.getElementById('cs-search') as HTMLInputElement; if(inp) inp.value='';
   csRender();
 }
 function csBackToClubs(){ S.csClub=null; csRender(); }
@@ -1855,7 +1855,7 @@ function csBuildListHtml(q){
     const inClub=S.csClub!=null;
     const hits=S.courses.filter(c=>(!inClub||(c.club||'')===S.csClub)
       && (c.name.toLowerCase().includes(q)||(c.club||'').toLowerCase().includes(q)));
-    hits.sort((a,b)=>(isHomeClub(b.club)-isHomeClub(a.club))||(a.club||'').localeCompare(b.club||'')||a.name.localeCompare(b.name));
+    hits.sort((a,b)=>((isHomeClub(b.club) as any)-(isHomeClub(a.club) as any))||(a.club||'').localeCompare(b.club||'')||a.name.localeCompare(b.name));
     return hits.length?hits.map(c=>csRow(c,true)).join(''):_csEmpty('No matching courses');
   }
   // Level 2: one club's courses
@@ -1953,7 +1953,7 @@ function buildClubLookups(clubUsage) {
   S.wedgeMatrix = inBagClubs
     .filter(c => c.partials && Object.keys(c.partials).length > 0)
     .flatMap(c => Object.entries(c.partials).map(([swing, dist]) => ({name: c.name, swing, dist})))
-    .sort((a, b) => b.dist - a.dist);
+    .sort((a: any, b: any) => b.dist - a.dist);
 }
 
 function abbrClub(name){
@@ -1986,7 +1986,7 @@ function getKeypadCell(key){ return key==='penalty' ? _penaltyCell() : buildKeyp
 async function beginEntry(){
   if(!S.logCourse){showAlert('Select a Course','Pick a course before starting.');return;}
   if(!S.logTee){showAlert('Select a Tee Box','Pick a tee box before starting.');return;}
-  S.logDate=document.getElementById('ls-date').value;
+  S.logDate=(document.getElementById('ls-date') as HTMLInputElement).value;
   const pars=S.logCourse.pars;
   let holes;
   if(S.logHoles==='front_9') holes=[...Array(9).keys()];
@@ -2290,7 +2290,7 @@ function _quickSimPutts(i){
   return p==null?null:p;
 }
 
-function inputScore(n){let c=S.holeScores[S.currentHoleIdx];if(c===null){if(n===0)return;c=n;}else{c=c*10+n;if(c>20)c=n;}if(c===0)return;S.holeScores[S.currentHoleIdx]=c;if(navigator.vibrate)navigator.vibrate(8);saveDraft();renderLogEntry();const el=document.querySelector('.entry-stroke');if(el){el.classList.remove('entry-stroke-pop');void el.offsetWidth;el.classList.add('entry-stroke-pop');}}
+function inputScore(n){let c=S.holeScores[S.currentHoleIdx];if(c===null){if(n===0)return;c=n;}else{c=c*10+n;if(c>20)c=n;}if(c===0)return;S.holeScores[S.currentHoleIdx]=c;if(navigator.vibrate)navigator.vibrate(8);saveDraft();renderLogEntry();const el=document.querySelector<HTMLElement>('.entry-stroke');if(el){el.classList.remove('entry-stroke-pop');void el.offsetWidth;el.classList.add('entry-stroke-pop');}}
 
 /* ================================================================
    NOKIA MULTI-TAP KEYPAD
@@ -2361,7 +2361,7 @@ function buildKeypadCells() {
 
   // Sort wedges longest carry first, then split as evenly as possible across the
   // three row-2 cells (extra wedges go to the longer-carry cells first).
-  allWedges.sort((a, b) => b.dist - a.dist);
+  allWedges.sort((a: any, b: any) => b.dist - a.dist);
   const n = allWedges.length, base = Math.floor(n / 3), rem = n % 3;
   let w = 0;
   for (let g = 0; g < 3; g++) {
@@ -2929,7 +2929,7 @@ async function submitRound(){
       });
     return;
   }
-  const btn=document.getElementById('btn-submit-round');
+  const btn=document.getElementById('btn-submit-round') as HTMLButtonElement;
   if(btn){btn.disabled=true;btn.style.opacity='0.6';}
   const course=S.logCourse;
   const computed=computeHoleScores();
@@ -2942,7 +2942,7 @@ async function submitRound(){
   const fullScores=new Array(course.pars.length).fill(null);const fullDet=new Array(course.pars.length).fill(null).map(()=>({}));
   for(let i=0;i<S.holesToScore.length;i++){fullScores[S.holesToScore[i]]=scores[i];fullDet[S.holesToScore[i]]=det[i];}
   const now=new Date();const dateStr=S.logDate+' '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
-  const notes=(document.getElementById('ln-notes')||{}).value||'';
+  const notes=((document.getElementById('ln-notes')||{}) as HTMLInputElement).value||'';
   const res=await POST('/api/rounds',{course_name:course.name,tee_color:S.logTee,scores:fullScores,is_serious:S.logSerious,is_sim:S.logIsSim||false,round_type:S.logType,notes,holes_played:S.holesToScore.length,holes_choice:S.logHoles,total_score:total,date:dateStr,entry_mode:S.logMode,detailed_stats:fullDet});
   if(res&&res.ok===false){if(btn){btn.disabled=false;btn.style.opacity='1';}showAlert('Save Failed', res.error||'Unknown error');return;}
   clearDraft();
@@ -2961,13 +2961,13 @@ async function renderCourses(){
   if(!S.courses.length) S.courses=await GET('/api/courses');
   const v=document.getElementById('v-courses');
   // Home club first, then clubs A-Z, courses A-Z within each
-  const sorted=[...S.courses].sort((a,b)=>(isHomeClub(b.club)-isHomeClub(a.club))||(a.club||'').localeCompare(b.club||'')||a.name.localeCompare(b.name));
+  const sorted=[...S.courses].sort((a,b)=>((isHomeClub(b.club) as any)-(isHomeClub(a.club) as any))||(a.club||'').localeCompare(b.club||'')||a.name.localeCompare(b.name));
   let rows='';
   if(!sorted.length){
     rows=`<div class="empty"><div class="empty-icon"><img src="${ico('golf-course')}" style="width:80px;height:80px;object-fit:contain;display:block;margin:0 auto"></div><div class="empty-headline">No Courses Yet</div><div class="empty-text">Add a course to start logging rounds.</div><div class="empty-cta"><button class="btn btn-primary" style="max-width:220px;margin:0 auto" onclick="editCourse(null)">Add a Course</button></div></div>`;
   } else {
     // Group by club
-    const clubs={};
+    const clubs: Record<string, any[]>={};
     for(const c of sorted){const k=c.club||'Other';if(!clubs[k])clubs[k]=[];clubs[k].push(c);}
     for(const [clubName,courses] of Object.entries(clubs)){
       rows+=`<div class="club-section-label"><span class="club-section-label-title">${esc(clubName)}</span>${homeBadge(courses[0].club)}</div>`;
@@ -3350,11 +3350,11 @@ function ceAdjustPar(i, delta){
   cePars[i]=next;
   ceParTouched.add(i);
   const val=document.getElementById('ce-par-val-'+i);
-  if(val) val.textContent=next;
+  if(val) val.textContent=next as any;
   const row=val?val.closest('.hole-input-row'):null;
   if(row){
-    const hidden=row.querySelector('.ce-par-input'); if(hidden) hidden.value=next;
-    const [minus,plus]=row.querySelectorAll('.par-step-btn');
+    const hidden=row.querySelector<HTMLInputElement>('.ce-par-input'); if(hidden) hidden.value=next as any;
+    const [minus,plus]=row.querySelectorAll<HTMLButtonElement>('.par-step-btn');
     if(minus) minus.disabled = next<=PAR_MIN;
     if(plus)  plus.disabled  = next>=PAR_MAX;
   }
@@ -3363,7 +3363,7 @@ function ceAdjustPar(i, delta){
 
 /** Save current yardage inputs into ceYardages before switching tees */
 function ceStashCurrentYards(){
-  const inputs=document.querySelectorAll('.ce-yard-input');
+  const inputs=document.querySelectorAll<HTMLInputElement>('.ce-yard-input');
   if(!inputs.length) return;
   const arr=[];
   inputs.forEach(inp=>{ arr.push(parseInt(inp.value)||0); });
@@ -3399,7 +3399,7 @@ function getCurrentTeeColors(){
   const cards=document.querySelectorAll('#ce-tees .tee-editor-card');
   const colors=[];
   cards.forEach(el=>{
-    const c=el.querySelector('.tee-color').value.trim();
+    const c=el.querySelector<HTMLInputElement>('.tee-color').value.trim();
     if(c) colors.push(c);
   });
   return colors;
@@ -3468,15 +3468,15 @@ let _courseSaving=false; // guards Save against double-tap while the POST is in 
 let _ceDropOk=false;     // user confirmed saving without rating-less tees
 async function saveCourse(){
   if(_courseSaving) return;
-  const name=document.getElementById('ce-name').value.trim();
-  const club=document.getElementById('ce-club').value.trim();
+  const name=(document.getElementById('ce-name') as HTMLInputElement).value.trim();
+  const club=(document.getElementById('ce-club') as HTMLInputElement).value.trim();
   if(!name){showAlert('Course Name Required','Enter a name for this course.');return;}
 
   // Stash current yardage inputs
   ceStashCurrentYards();
 
   // Collect pars
-  const parInputs=document.querySelectorAll('.ce-par-input');
+  const parInputs=document.querySelectorAll<HTMLInputElement>('.ce-par-input');
   const pars=[];
   parInputs.forEach(inp=>{ pars.push(parseInt(inp.value)||4); });
   if(pars.length<9){showAlert('Need More Holes','A course must have at least 9 holes.');return;}
@@ -3496,7 +3496,7 @@ async function saveCourse(){
     const msgs=[];
     if(blanks.length) msgs.push(`Missing on hole${blanks.length>1?'s':''} ${blanks.join(', ')}.`);
     if(bad.length) msgs.push(`Must be 1–18 on hole${bad.length>1?'s':''} ${bad.join(', ')}.`);
-    if(dup.size) msgs.push(`Repeated on holes ${[...dup].sort((a,b)=>a-b).join(', ')}.`);
+    if(dup.size) msgs.push(`Repeated on holes ${[...dup].sort((a: any,b: any)=>a-b).join(', ')}.`);
     if(msgs.length){showAlert('Check Hole Handicaps',msgs.join(' ')+' Fill every hole or clear them all.');return;}
   }
 
@@ -3504,9 +3504,9 @@ async function saveCourse(){
   const teeEls=document.querySelectorAll('#ce-tees .tee-editor-card');
   const teeBoxes=[], dropped=[];
   teeEls.forEach(el=>{
-    const color=el.querySelector('.tee-color').value.trim();
-    const rating=parseFloat(el.querySelector('.tee-rating').value);
-    const slope=parseInt(el.querySelector('.tee-slope').value);
+    const color=el.querySelector<HTMLInputElement>('.tee-color').value.trim();
+    const rating=parseFloat(el.querySelector<HTMLInputElement>('.tee-rating').value);
+    const slope=parseInt(el.querySelector<HTMLInputElement>('.tee-slope').value);
     if(color&&!isNaN(rating)&&!isNaN(slope)) teeBoxes.push({color,rating,slope});
     else if(color) dropped.push(color);
   });
@@ -3611,7 +3611,7 @@ function buildPracticeStats(sessions) {
   // Collect numeric results per drill name, across sessions.
   // Works regardless of whether resultType is stored (infers from result format).
   const PERF_CATS = new Set(['PUTTING', 'CHIPPING', 'WEDGE MATRIX', 'IRONS', 'WOODS', 'DRIVER']);
-  const drillData = {}; // name → { cat, points[], isPct }
+  const drillData: Record<string, any> = {}; // name → { cat, points[], isPct }
   for (const s of sortedSessions) {
     for (const d of (s.drills || [])) {
       if (!d.name || !d.completed) continue;
@@ -4042,7 +4042,7 @@ async function renderStats(){
     const today = new Date(); today.setHours(0,0,0,0);
     for (const ts of [...trainingSessions].sort((a,b)=>(b.date||'').localeCompare(a.date||''))) {
       const tsDate = new Date((ts.date||'').substring(0,10));
-      const daysAgo = Math.round((today - tsDate) / 86400000);
+      const daysAgo = Math.round(((today as any) - (tsDate as any)) / 86400000);
       for (const d of (ts.drills||[])) {
         const cat = d.category;
         if (cat && !(cat in catLastPracticed)) catLastPracticed[cat] = daysAgo;
@@ -4175,11 +4175,11 @@ function autoFillPartials(clubName, fullDist) {
 }
 
 async function clubSave(origName){
-  const dist=parseInt((document.getElementById('club-edit-dist')||{}).value);
+  const dist=parseInt(((document.getElementById('club-edit-dist')||{}) as HTMLInputElement).value);
   if(isNaN(dist)||dist<=0){showAlert('Invalid Distance','Enter a valid carry distance in yards.');return;}
-  const p34=parseInt((document.getElementById('club-edit-p34')||{}).value);
-  const p12=parseInt((document.getElementById('club-edit-p12')||{}).value);
-  const p14=parseInt((document.getElementById('club-edit-p14')||{}).value);
+  const p34=parseInt(((document.getElementById('club-edit-p34')||{}) as HTMLInputElement).value);
+  const p12=parseInt(((document.getElementById('club-edit-p12')||{}) as HTMLInputElement).value);
+  const p14=parseInt(((document.getElementById('club-edit-p14')||{}) as HTMLInputElement).value);
   const autoPartials=autoFillPartials(origName, dist);
   const partials={};
   partials['3/4']=(!isNaN(p34)&&p34>0)?p34:autoPartials['3/4'];
@@ -4200,8 +4200,8 @@ async function clubDelete(name){
   });
 }
 async function clubAdd(){
-  const name=(document.getElementById('club-new-name')||{}).value;
-  const dist=parseInt((document.getElementById('club-new-dist')||{}).value);
+  const name=((document.getElementById('club-new-name')||{}) as HTMLInputElement).value;
+  const dist=parseInt(((document.getElementById('club-new-dist')||{}) as HTMLInputElement).value);
   if(!name||isNaN(dist)||dist<=0){showAlert('Missing Info','Enter a club and carry distance.');return;}
   const partials=autoFillPartials(name, dist);
   await POST('/api/clubs',{name,distance:dist,notes:'',partials});
@@ -4232,21 +4232,21 @@ let _scanBase = null;        // editor snapshot taken when Scan Card was tapped
 function ceSnapshot() {
   ceStashCurrentYards();
   const tees = [];
-  document.querySelectorAll('#ce-tees .tee-editor-card').forEach(el => {
-    const color = el.querySelector('.tee-color').value.trim();
+  document.querySelectorAll<HTMLElement>('#ce-tees .tee-editor-card').forEach(el => {
+    const color = el.querySelector<HTMLInputElement>('.tee-color').value.trim();
     if (!color) return;
     tees.push({
       color,
-      rating: el.querySelector('.tee-rating').value.trim(),
-      slope: el.querySelector('.tee-slope').value.trim(),
+      rating: el.querySelector<HTMLInputElement>('.tee-rating').value.trim(),
+      slope: el.querySelector<HTMLInputElement>('.tee-slope').value.trim(),
       placeholder: el.dataset.placeholder === '1',
     });
   });
   const yardages = {};
   for (const t of tees) yardages[t.color] = [...(ceYardages[t.color] || [])];
   return {
-    name: document.getElementById('ce-name')?.value.trim() || '',
-    club: document.getElementById('ce-club')?.value.trim() || '',
+    name: (document.getElementById('ce-name') as HTMLInputElement)?.value.trim() || '',
+    club: (document.getElementById('ce-club') as HTMLInputElement)?.value.trim() || '',
     pars: [...cePars],
     hcp: [...ceHcp],
     parTouched: [...ceParTouched],
@@ -4371,9 +4371,9 @@ function _scanPreviewFile(file) {
   _scanFile = file;
   const reader = new FileReader();
   reader.onload = e => {
-    const img = document.getElementById('scan-preview-img');
+    const img = document.getElementById('scan-preview-img') as HTMLImageElement;
     const container = document.getElementById('scan-preview-container');
-    if (img) img.src = e.target.result;
+    if (img) img.src = e.target.result as string;
     if (container) container.style.display = '';
   };
   reader.readAsDataURL(file);
@@ -4383,7 +4383,7 @@ function scanClearFile() {
   _scanFile = null;
   const container = document.getElementById('scan-preview-container');
   if (container) container.style.display = 'none';
-  const inputs = document.querySelectorAll('#scan-file-hidden, #scan-camera-input');
+  const inputs = document.querySelectorAll<HTMLInputElement>('#scan-file-hidden, #scan-camera-input');
   inputs.forEach(i => i.value = '');
 }
 
@@ -4428,7 +4428,7 @@ function scanNineChoice(choice) {
   _mergeOcrIntoEditor(_scanOcrToCourse(_scanOcr, nineBase ? 'full' : choice));
 }
 
-function _scanOcrToCourse(ocrData, nineChoice) {
+function _scanOcrToCourse(ocrData, nineChoice?) {
   const d = JSON.parse(JSON.stringify(ocrData));
   if (!nineChoice || nineChoice === 'full') return d;
 
@@ -4473,7 +4473,7 @@ function _mergeOcrIntoEditor(ocr) {
 
   // Hole count: adopt the card's when the user hasn't entered any hole data yet
   const ocrPars = ocr.pars || [];
-  const anyYards = Object.values(d.yardages).some(a => a.some(y => y > 0));
+  const anyYards = Object.values(d.yardages).some((a: any) => a.some(y => y > 0));
   const fresh = !S.editCourse && !d.parTouched.length && !anyYards;
   if (fresh && (ocrPars.length === 9 || ocrPars.length === 18) && ocrPars.length !== d.pars.length) {
     d.pars = new Array(ocrPars.length).fill(4);
@@ -4625,7 +4625,7 @@ let _markedLoading = null;
 function _loadMarked() {
   if (typeof marked !== 'undefined') return Promise.resolve();
   if (!_markedLoading) {
-    _markedLoading = new Promise(resolve => {
+    _markedLoading = new Promise<void>(resolve => {
       const s = document.createElement('script');
       s.src = 'https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js';
       s.onload = s.onerror = () => resolve();  // on error, _mdToHtml falls back to regex
@@ -4791,7 +4791,7 @@ async function renderManual(){
     t.parentNode.insertBefore(w, t); w.appendChild(t);
   });
   // In-manual links navigate inside the reader; external ones open a new tab
-  body.querySelectorAll('a[href]').forEach(a => {
+  body.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(a => {
     const href = a.getAttribute('href');
     if (href.startsWith('#')) {
       a.addEventListener('click', e => {
@@ -4830,7 +4830,7 @@ function applyTheme(name){
   if(t==='green') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
   try { localStorage.setItem('galf-theme', t); } catch(e){}
-  const meta=document.querySelector('meta[name="theme-color"]');
+  const meta=document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if(meta) meta.content = THEME_COLOR_META[t][DARK_MQ.matches?'dark':'light'];
 }
 
@@ -4863,19 +4863,19 @@ function llmFieldsChanged(){
 
 function llmRemoveKey(){
   _llmClearKey=true;
-  const k=document.getElementById('set-llm-key');
+  const k=document.getElementById('set-llm-key') as HTMLInputElement;
   if(k){ k.value=''; k.placeholder='Will be removed on next successful test'; }
   const b=document.getElementById('set-llm-key-rm'); if(b) b.remove();
   llmFieldsChanged();
 }
 
 async function testLlm(){
-  const btn=document.getElementById('set-llm-test'), st=document.getElementById('set-llm-status');
+  const btn=document.getElementById('set-llm-test') as HTMLButtonElement, st=document.getElementById('set-llm-status');
   if(!btn||!st) return;
   const body={
-    url:document.getElementById('set-llm-url').value.trim(),
-    model:document.getElementById('set-llm-model').value.trim(),
-    api_key:document.getElementById('set-llm-key').value.trim(),
+    url:(document.getElementById('set-llm-url') as HTMLInputElement).value.trim(),
+    model:(document.getElementById('set-llm-model') as HTMLInputElement).value.trim(),
+    api_key:(document.getElementById('set-llm-key') as HTMLInputElement).value.trim(),
     clear_key:_llmClearKey,
   };
   if(!body.url||!body.model){ st.style.color='var(--red)'; st.textContent='Enter both a Base URL and a model.'; return; }
@@ -4899,7 +4899,7 @@ async function testLlm(){
 function renderSettings(){
   const v=document.getElementById('v-settings');
   const p=S.prefs;
-  const sw=(key,checked,disabled)=>`
+  const sw=(key,checked,disabled?)=>`
     <label class="switch">
       <input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="savePref('${key}',this.checked)">
       <span class="switch-track"></span>
