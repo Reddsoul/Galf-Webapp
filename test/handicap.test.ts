@@ -1,8 +1,9 @@
 /**
  * Handicap index, progress, differentials and summary stats for every prefix
- * of a fixture's rounds, against Python output (golden/py-handicap-oracle.py).
- * Values are compared as Flask would serialize them, so int-vs-float and
- * rounding differences fail the test.
+ * of the synthetic fixture's rounds, against output recorded from the
+ * original Python app (test/fixtures/handicap-synthetic.json, frozen).
+ * Values are compared as serialized JSON, so int-vs-float and rounding
+ * differences fail the test.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -15,17 +16,11 @@ import { parseJsonPreservingFloats, pyJsonResponse } from "../server/pycompat.js
 const ROOT = path.resolve(import.meta.dirname, "..");
 const cases: [string, string, string][] = [
   ["synthetic", path.join(ROOT, "test/fixtures/synthetic.db"), path.join(ROOT, "test/fixtures/handicap-synthetic.json")],
-  [
-    "dev (local only)",
-    process.env.GALF_DEV_DB ?? "/Volumes/General/Coding/Python/Galf-dev/data/galf.db",
-    path.join(ROOT, "golden/out/handicap-dev.json"),
-  ],
 ];
 
 for (const [name, dbFile, oracleFile] of cases) {
-  const available = fs.existsSync(dbFile) && fs.existsSync(oracleFile);
-  describe.skipIf(!available)(`handicap oracle: ${name}`, () => {
-    it("matches Python for every prefix of rounds", () => {
+  describe(`handicap oracle: ${name}`, () => {
+    it("matches the recorded Python output for every prefix of rounds", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "galf-hc-"));
       fs.copyFileSync(dbFile, path.join(dir, "galf.db"));
       const db = openDatabase(dir);

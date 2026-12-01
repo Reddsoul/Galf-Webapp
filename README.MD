@@ -160,7 +160,7 @@ Scanning fills only the Add/Edit Course fields you have not filled yourself — 
 Galf was rewritten from Python/Flask to TypeScript/Node with identical behaviour and the **same database file** — no export, import or conversion. Point the new container at the same `galf-data` volume and start it.
 
 - On its first start the TypeScript server copies the existing database to `galf.db.bak-pre-ts` next to it (only if that file does not exist yet).
-- The schema is unchanged, so the old Python image can be started on the same volume again at any time (rollback). The stats cache rebuilds itself either way.
+- The schema is unchanged, so an old Python image (or a checkout from before the migration, in git history) can be started on the same volume again (rollback). The stats cache rebuilds itself either way.
 - Take your own backup first anyway (see *Backing Up Your Data*).
 
 ---
@@ -170,7 +170,6 @@ Galf was rewritten from Python/Flask to TypeScript/Node with identical behaviour
 ```
 server/    HTTP server, SQLite access, handicap/stats logic, scan-LLM client
 client/    app.ts — the browser app (built to templates/static/app.js)
-golden/    golden-master harness used to prove parity with the Python version
 test/      unit tests (vitest)
 ```
 
@@ -183,7 +182,7 @@ test/      unit tests (vitest)
 
 The client build strips TypeScript types in place, so the shipped `app.js` is the source minus annotations (no bundler, no reformatting). The browser app is a classic script: its functions are globals because the markup calls them from `onclick=` attributes.
 
-Numbers and JSON follow the original Python semantics on purpose (`server/pycompat.ts`): round-half-even, exact means, `72.0` for float values, sorted keys. Don't replace them with plain `Math.round`/`JSON.stringify` — the golden tests will fail, and handicap values can shift by 0.1.
+Numbers and JSON follow the original Python semantics on purpose (`server/pycompat.ts`): round-half-even, exact means, `72.0` for float values, sorted keys. Don't replace them with plain `Math.round`/`JSON.stringify` — the unit tests will fail, and handicap values can shift by 0.1.
 
 ---
 

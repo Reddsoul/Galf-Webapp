@@ -1,5 +1,5 @@
 /**
- * Scorecard extraction via a vision LLM (port of ocr_llm.py).
+ * Scorecard extraction via a vision LLM (port of the original ocr_llm.py).
  *
  * Talks to any OpenAI-compatible chat endpoint — llama.cpp (llama-server),
  * Ollama, LM Studio, vLLM — or Ollama's native /api/chat, so the model runs

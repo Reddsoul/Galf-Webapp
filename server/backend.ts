@@ -1,6 +1,6 @@
 /**
- * Domain logic, ported 1:1 from Backend.py (GolfBackend). Method order and
- * comments follow the Python original so the two can be read side by side.
+ * Domain logic, ported 1:1 from the original Python Backend.py (GolfBackend,
+ * removed; see git history). Method order and comments follow it.
  */
 import type { DB } from "./db.js";
 import {

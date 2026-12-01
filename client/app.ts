@@ -467,7 +467,7 @@ function buildActivityMatrix(rounds, training) {
 async function renderHome() {
   const v=document.getElementById('v-home');
   v.innerHTML='<div class="skeleton-card"><div class="skeleton skeleton-num" style="margin:20px auto"></div><div class="skeleton skeleton-line" style="margin:8px 20px"></div><div class="skeleton skeleton-line-sm" style="margin:4px 20px"></div></div>';
-  // One request for the whole screen (see /api/home in app.py)
+  // One request for the whole screen (see /api/home in server/app.ts)
   const H=await GET('/api/home');
   if(!H||H.ok===false||H.error){ v.innerHTML=errorCardHtml(H&&H.error,'renderHome'); return; }
   const stats=H.stats||{}, hc={handicap_index:H.handicap_index??null};
@@ -2642,7 +2642,7 @@ function showFinishOrExtend(){
   el.querySelector('#dlg-cancel').addEventListener('click',()=>el.remove());
 }
 
-/* WHS stroke allocation, mirrored from Backend.py (course_handicap /
+/* WHS stroke allocation, mirrored from server/whs.ts (courseHandicap /
    strokes_per_hole) so live entry can show "HCP 7 •" without a request. */
 function courseHandicapJs(index, tee, par, nine, fullPar){
   if(index==null||!tee||tee.rating==null||!tee.slope) return null;
@@ -3745,7 +3745,7 @@ async function renderStats(){
   await _clubsReady;
   if(!_statsCache){
     v.innerHTML='<div class="page-header" style="text-align:right"><div class="page-title">Statistics</div></div><div class="skeleton-card" style="margin:8px 16px"><div class="skeleton skeleton-num" style="margin:20px auto;width:80px;height:80px"></div><div class="skeleton skeleton-line" style="margin:8px 20px"></div><div class="skeleton skeleton-line-sm" style="margin:4px 20px"></div></div>';
-    // One request for the whole screen (see /api/stats/bundle in app.py)
+    // One request for the whole screen (see /api/stats/bundle in server/app.ts)
     const B=await GET('/api/stats/bundle');
     if(!B||B.ok===false||B.error){ v.innerHTML=errorCardHtml(B&&B.error,'renderStats'); return; }
     _statsCache={stats:B.stats||{},hc:{handicap_index:B.handicap_index??null,progress:B.handicap_progress},adv:B.advanced,

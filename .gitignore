@@ -3,6 +3,4 @@ dist/
 data/
 # built from client/app.ts (npm run build:client)
 templates/static/app.js
-golden/out/
 .DS_Store
-__pycache__/

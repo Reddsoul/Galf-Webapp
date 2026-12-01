@@ -1,4 +1,4 @@
-/** WHS helpers (ported 1:1 from Backend.py). */
+/** WHS helpers (ported 1:1 from the original Python Backend.py; see git history). */
 import { pyRoundFloat, pyRoundInt, nv, type PyNum, PyFloat } from "./pycompat.js";
 import type { CourseDict, RoundLike } from "./types.js";
 

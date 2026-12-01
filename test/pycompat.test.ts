@@ -17,7 +17,9 @@ import {
 
 const oracle = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures/py-oracle.json"), "utf8"));
 
-describe("pycompat vs Python oracle", () => {
+// test/fixtures/py-oracle.json: values recorded from CPython (round, repr,
+// format, statistics.mean); frozen when the Python app was removed.
+describe("pycompat vs recorded Python output", () => {
   it("round(x, 1)", () => {
     for (const [x, want] of oracle.round1) expect([x, pyRoundFloat(x, 1)]).toEqual([x, want]);
   });

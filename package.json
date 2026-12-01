@@ -2,7 +2,7 @@
   "name": "galf",
   "version": "1.0.0",
   "private": true,
-  "description": "Galf golf companion — TypeScript server + client",
+  "description": "Galf golf companion \u2014 TypeScript server + client",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,9 +14,7 @@
     "dev": "npm run build:client && tsx server/main.ts",
     "start": "node dist/server/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json",
-    "test": "vitest run",
-    "golden": "tsx golden/run.ts",
-    "golden:compare": "tsx golden/compare.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

@@ -1,5 +1,5 @@
 /**
- * HTTP layer (port of app.py). Plain node:http with a small router so the
+ * HTTP layer (port of the original Flask app.py). Plain node:http with a small router so the
  * Flask/Werkzeug behaviour the client relies on is reproduced exactly:
  * 404 vs 405, <path:name> and <int:id> converters, jsonify output, static
  * file headers, gzip and asset caching.
@@ -104,7 +104,7 @@ function parsePythonJson(text: string): unknown {
   } catch (e) {
     if (!/NaN|Infinity/.test(text)) throw e;
     // Replace bare NaN/Infinity tokens outside strings with sentinels.
-    const marked = text.replace(/("(?:[^"\\]|\\.)*")|(-?Infinity|NaN)/g, (m, str, tok) =>
+    const marked = text.replace(/("(?:[^"\\]|\\.)*")|(-?Infinity|NaN)/g, (_m, str, tok) =>
       str ? str : `{"__pyfloat__":"${tok}"}`,
     );
     return JSON.parse(marked, (_k, v) =>

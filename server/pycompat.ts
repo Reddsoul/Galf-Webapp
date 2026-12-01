@@ -40,18 +40,9 @@ export function F(x: number | PyFloat | null | undefined): PyFloat | null {
   return x instanceof PyFloat ? x : new PyFloat(x);
 }
 
-export function isFloat(x: unknown): x is PyFloat {
-  return x instanceof PyFloat;
-}
-
 /** Numeric value of a PyNum. */
 export function nv(x: PyNum): number {
   return x instanceof PyFloat ? x.v : x;
-}
-
-/** Python `a op b` result type: float if either side is float. */
-export function arith(result: number, ...operands: PyNum[]): PyNum {
-  return operands.some(isFloat) ? new PyFloat(result) : result;
 }
 
 /** Python isinstance(v, int) and not isinstance(v, bool) for parsed JSON. */
@@ -211,17 +202,6 @@ export function pyMean(values: PyNum[]): PyNum {
   den /= g;
   if (!anyFloat && den === 1n) return Number(num);
   return new PyFloat(rationalToDouble(num, den));
-}
-
-/** Python sum() over PyNums: int unless any float. */
-export function pySum(values: PyNum[]): PyNum {
-  let s = 0;
-  let anyFloat = false;
-  for (const v of values) {
-    if (v instanceof PyFloat) anyFloat = true;
-    s += nv(v);
-  }
-  return anyFloat ? new PyFloat(s) : s;
 }
 
 // ---------------------------------------------------------------------------
@@ -390,16 +370,4 @@ export function parseJsonPreservingFloats(text: string): unknown {
     if (typeof v === "number" && ctx?.source && /[.eE]/.test(ctx.source)) return new PyFloat(v);
     return v;
   } as (this: unknown, k: string, v: unknown) => unknown);
-}
-
-/** Recursively unwrap PyFloats into plain numbers. */
-export function unwrapFloats<T>(v: T): T {
-  if (v instanceof PyFloat) return v.v as unknown as T;
-  if (Array.isArray(v)) return v.map(unwrapFloats) as unknown as T;
-  if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = unwrapFloats(x);
-    return out as T;
-  }
-  return v;
 }
