@@ -3,6 +3,9 @@
 data/
 instance/
 thoughts/
+node_modules/
+dist/
+golden/out/
 **/.DS_Store
 **/__pycache__/
 *.pyc

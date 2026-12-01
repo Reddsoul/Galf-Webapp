@@ -24,7 +24,7 @@ A self-hosted mobile golf companion that lives on your iPhone. Log rounds, track
 
 ## Requirements
 
-- Docker (recommended), **or** Python 3.10+
+- Docker (recommended), **or** Node.js 22+ (24 LTS recommended)
 
 No accounts, no external services, no telemetry. The app runs fully on your own hardware. The only thing fetched from the internet is the `marked` markdown library (loaded from a CDN to render the in-app manual); the browser caches it, and the rest of the app works offline.
 
@@ -57,12 +57,13 @@ To find your Mac's local IP: **System Settings → Wi-Fi → Details**.
 
 ---
 
-## Install — Python (No Docker)
+## Install — Node.js (No Docker)
 
-### 1. Install dependencies
+### 1. Install dependencies and build
 
 ```bash
-pip install flask flask-sqlalchemy pillow
+npm ci
+npm run build
 ```
 
 Scorecard scanning needs a vision LLM on another machine; see the scanning setup section below. Until one is set up in Settings → Scan LLM, Scan Card points you there; every other feature works.
@@ -76,8 +77,10 @@ The app reads `PORT`, `DATA_PATH`, and `APP_NAME` from environment variables.
 ### 3. Run
 
 ```bash
-python app.py
+npm start
 ```
+
+For development, `npm run dev` rebuilds the browser script and runs the server straight from TypeScript.
 
 The startup banner prints the local and network URLs.
 
@@ -146,11 +149,41 @@ Then tap **Test Connection**. The settings are saved only when the test passes (
 
 The Galf container must be able to reach that host. Over Tailscale, if Docker can't resolve a MagicDNS name, use the machine's Tailscale IP.
 
-For ad-hoc testing outside the app: `OCR_LLM_URL=… OCR_LLM_MODEL=… python ocr_llm.py card.jpg`.
+For ad-hoc testing outside the app: `OCR_LLM_URL=… OCR_LLM_MODEL=… npx tsx scripts/ocr-cli.ts card.jpg`.
 
 Scanning fills only the Add/Edit Course fields you have not filled yourself — anything you typed before scanning is kept. If the LLM server is unreachable, Scan Card reports it and every other feature keeps working.
 
 ---
+
+## Upgrading from the Python version
+
+Galf was rewritten from Python/Flask to TypeScript/Node with identical behaviour and the **same database file** — no export, import or conversion. Point the new container at the same `galf-data` volume and start it.
+
+- On its first start the TypeScript server copies the existing database to `galf.db.bak-pre-ts` next to it (only if that file does not exist yet).
+- The schema is unchanged, so the old Python image can be started on the same volume again at any time (rollback). The stats cache rebuilds itself either way.
+- Take your own backup first anyway (see *Backing Up Your Data*).
+
+---
+
+## Development
+
+```
+server/    HTTP server, SQLite access, handicap/stats logic, scan-LLM client
+client/    app.ts — the browser app (built to templates/static/app.js)
+golden/    golden-master harness used to prove parity with the Python version
+test/      unit tests (vitest)
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Build the browser script, run the server from source |
+| `npm run build` | Build `templates/static/app.js` and `dist/` |
+| `npm run typecheck` | Type-check server and client |
+| `npm test` | Unit tests (Python-compatible rounding/mean/JSON, handicap math) |
+
+The client build strips TypeScript types in place, so the shipped `app.js` is the source minus annotations (no bundler, no reformatting). The browser app is a classic script: its functions are globals because the markup calls them from `onclick=` attributes.
+
+Numbers and JSON follow the original Python semantics on purpose (`server/pycompat.ts`): round-half-even, exact means, `72.0` for float values, sorted keys. Don't replace them with plain `Math.round`/`JSON.stringify` — the golden tests will fail, and handicap values can shift by 0.1.
 
 ---
 
