@@ -24,7 +24,7 @@ npm run typecheck
 
 ## Ports
 
-Dev: **5003**. Prod (NAS `atabey`): **5002**. The split is deliberate. `scripts/sync.sh` rewrites the compose port to 5002 on sync; do not change the repo default.
+Dev: **5003**. Prod (NAS `atabey`): **5002**. The split is deliberate. `scripts/sync.sh` stages the prod compose on sync (port 5002, live DB bind-mounted from `./data` instead of the named volume); do not change the repo defaults.
 
 ## Deploy
 

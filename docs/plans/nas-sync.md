@@ -46,3 +46,4 @@ Defense in depth: itemized dry-run output is scanned; any protected path in the 
 - Every --apply copies NAS data/ to a local dir (~/galf-backups/<ts>) with checksum verification.
 - .gitignore and AGENTS.md (TS versions) are synced; NAS .git untouched.
 - --restart runs the rebuild over ssh ($GALF_NAS_SSH), after a y/N prompt.
+- Owner confirmed: live DB is NAS data/galf.db. Staged prod compose bind-mounts ./data:/data (named volume dropped); repo compose unchanged for dev.

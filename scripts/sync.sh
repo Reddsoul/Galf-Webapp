@@ -94,7 +94,11 @@ printf '%s\n' "${PROTECT_PATTERNS[@]}" > "$EXCLUDES"
 
 # Staged copy of docker-compose.yml with the prod port (repo file stays on the dev port).
 STAGE="$WORK/stage"; mkdir -p "$STAGE"
-sed "s/$DEV_PORT/$PROD_PORT/g" "$SRC/docker-compose.yml" > "$STAGE/docker-compose.yml"
+# Prod data lives in DEST/data (bind mount), not the dev named volume; drop the top-level volumes block.
+sed -e "s/$DEV_PORT/$PROD_PORT/g" -e 's#- galf-data:/data#- ./data:/data#' "$SRC/docker-compose.yml" \
+  | awk '/^volumes:/{skip=1} !skip' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$STAGE/docker-compose.yml"
+grep -q -- '- ./data:/data' "$STAGE/docker-compose.yml" || die "prod data bind mount rewrite failed"
+! grep -q 'galf-data' "$STAGE/docker-compose.yml" || die "named volume left in staged compose"
 grep -q "$PROD_PORT" "$STAGE/docker-compose.yml" || die "port rewrite failed"
 ! grep -q "$DEV_PORT" "$STAGE/docker-compose.yml" || die "dev port left in staged compose"
 
@@ -182,12 +186,9 @@ if [ -f "$DEST/docker-compose.yml" ] && ! cmp -s "$DEST/docker-compose.yml" "$ST
   diff -u "$DEST/docker-compose.yml" "$STAGE/docker-compose.yml" | sed 's/^/        /' >&2 || true
   grep -q ':/app' "$DEST/docker-compose.yml" && \
     warn "old compose bind-mounts :/app (would shadow the new image) — replacing it is required."
-  warn "port stays $PROD_PORT (prod); SECRET_KEY is no longer used by the TS app."
+  warn "port stays $PROD_PORT (prod); data now bind-mounted from ./data (was named volume galf-data); SECRET_KEY unused."
 fi
-if grep -q 'galf-data:/data' "$STAGE/docker-compose.yml" && ls "$DEST"/data/*.db >/dev/null 2>&1; then
-  warn "DEST/data/*.db exists but compose stores live data in named volume galf-data, NOT in DEST/data."
-  warn "confirm which holds the live DB before rebuilding:  docker volume inspect galf-data  (on the NAS)"
-fi
+info "note: prod compose bind-mounts ./data -> /data (live DB: DEST/data/galf.db, never synced over)."
 [ -f "$DEST/.env" ] && info "note: DEST/.env exists and is left untouched."
 
 if [ "$APPLY" -ne 1 ]; then
