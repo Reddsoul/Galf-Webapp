@@ -47,3 +47,4 @@ Defense in depth: itemized dry-run output is scanned; any protected path in the 
 - .gitignore and AGENTS.md (TS versions) are synced; NAS .git untouched.
 - --restart runs the rebuild over ssh ($GALF_NAS_SSH), after a y/N prompt.
 - Owner confirmed: live DB is NAS data/galf.db. Staged prod compose bind-mounts ./data:/data (named volume dropped); repo compose unchanged for dev.
+- CORRECTION: live prod DB is the named volume galf-data; NAS data/galf.db is a stale May-2026 copy (16 rounds, last 2026-05-08). Staged compose keeps the volume.

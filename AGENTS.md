@@ -24,7 +24,7 @@ npm run typecheck
 
 ## Ports
 
-Dev: **5003**. Prod (NAS `atabey`): **5002**. The split is deliberate. `scripts/sync.sh` stages the prod compose on sync (port 5002, live DB bind-mounted from `./data` instead of the named volume); do not change the repo defaults.
+Dev: **5003**. Prod (NAS `atabey`): **5002**. The split is deliberate. `scripts/sync.sh` stages the prod compose on sync (port 5002; live DB stays in the named volume `galf-data`); do not change the repo defaults.
 
 ## Deploy
 
