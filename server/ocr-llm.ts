@@ -71,6 +71,7 @@ Rules:
 - Ladies/forward tees often have separate ratings — use the men's rating unless only one is printed.
 - Hole order: 1..9 then 10..18. Front and back nine are often separate tables — concatenate them.
 - Do NOT include OUT/IN/TOT column values in pars, handicaps, or yardages.
+- HANDICAPS: the row labelled "Handicap", "HCP", "HDCP" or "Stroke Index" (each value 1-18, no repeats on an 18-hole card). If there are separate men's and ladies' handicap rows, use the men's.
 - Ratings often appear as "71.4/128" (rating/slope) near the tee name or in a side table.
 - If a single value is unreadable, put null in that hole's position — never skip it, or every later hole shifts. Use [] only if the whole row is unreadable.
 - Never invent values. Missing is better than wrong.`;
