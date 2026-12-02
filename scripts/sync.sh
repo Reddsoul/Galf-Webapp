@@ -3,7 +3,7 @@
 #
 #   scripts/sync.sh                 dry-run (default): shows what would change
 #   scripts/sync.sh --apply         really sync (backup + legacy-python move first)
-#   scripts/sync.sh --restart       after --apply, rebuild on the NAS over ssh (needs GALF_NAS_SSH, asks first)
+#   scripts/sync.sh --restart       after --apply, rebuild on the NAS over ssh (ssh josealma@atabey, asks first)
 #   scripts/sync.sh --dest DIR      test destination (must be OUTSIDE /Volumes/docker)
 #   scripts/sync.sh --allow-dirty   allow --apply with uncommitted changes
 #
@@ -18,8 +18,10 @@ PROD_PORT=5002
 DEV_PORT=5003
 # Local (non-NAS) backup of DEST/data taken before every --apply.
 BACKUP_ROOT="${GALF_BACKUP_DIR:-$HOME/galf-backups}"
-# ssh target for --restart, e.g. GALF_NAS_SSH=user@atabey. No default on purpose.
-NAS_SSH="${GALF_NAS_SSH:-}"
+# ssh target for --restart. ssh prompts for the password itself (nothing stored here).
+NAS_SSH="${GALF_NAS_SSH:-josealma@atabey}"
+# docker binary on the NAS (Synology: needs sudo and a full path in non-login ssh).
+NAS_DOCKER="${GALF_NAS_DOCKER:-sudo /usr/local/bin/docker}"
 
 # Whitelist of what gets synced.
 SYNC_DIRS_DELETE=(server client scripts)   # --delete allowed (stale .ts would break tsc)
@@ -193,7 +195,7 @@ if [ "$APPLY" -ne 1 ]; then
   info "DRY RUN only — nothing written. Re-run with --apply to sync."
   info "(data fingerprint not re-checked: no writes happened)"
   if [ "$RESTART" -eq 1 ]; then
-    info ""; info "--restart only acts together with --apply (it would run over ssh to \$GALF_NAS_SSH)."
+    info ""; info "--restart only acts together with --apply (it would run over ssh to $NAS_SSH)."
   fi
   exit 0
 fi
@@ -256,15 +258,14 @@ fi
 
 info ""
 info "Done. Rollback: tar -xzf $BK/code-before.tgz -C $DEST ; move legacy files back from legacy-python/$TS/"
-REBUILD_CMD="cd $NAS_COMPOSE_DIR && docker compose up -d --build"
+REBUILD_CMD="cd $NAS_COMPOSE_DIR && $NAS_DOCKER compose up -d --build"
 if [ "$RESTART" -eq 1 ]; then
-  [ -n "$NAS_SSH" ] || die "--restart needs GALF_NAS_SSH (e.g. user@atabey). Sync done; run manually: $REBUILD_CMD"
   [ "$CUSTOM_DEST" -eq 0 ] || die "--restart is only for the prod destination"
   printf 'Run on %s: %s ? [y/N] ' "$NAS_SSH" "$REBUILD_CMD"
   read -r ans </dev/tty || ans=n
-  if [ "$ans" = y ]; then ssh "$NAS_SSH" "$REBUILD_CMD"; else info "skipped restart"; fi
+  if [ "$ans" = y ]; then ssh -t "$NAS_SSH" "$REBUILD_CMD"; else info "skipped restart"; fi
 else
-  info "Next (on the NAS, or re-run with --restart and GALF_NAS_SSH):"
+  info "Next (on the NAS, or re-run with --apply --restart):"
   info "  $REBUILD_CMD"
 fi
 info "Local data backup is in $BACKUP_ROOT. For the named volume see README (Backing Up Your Data)."

@@ -182,7 +182,7 @@ scripts/sync.sh --apply --restart   # then rebuild on the NAS over ssh (needs GA
 - **Port:** prod stays on `5002`; the repo default is `5003` (dev). The script rewrites the compose port to 5002 when syncing, so the repo file never changes.
 - **First deploy:** the new `docker-compose.yml` replaces the old one (the old `:/app` bind mount would hide the built app). The script also syncs `.gitignore` and `AGENTS.md` (the TypeScript versions). The NAS `.git` is never modified.
 - **Data:** before every `--apply` the script copies `Galf/data/` to `~/galf-backups/<ts>/` (override with `GALF_BACKUP_DIR`) and verifies checksums. If compose uses the named volume `galf-data`, back that up too (see above); the script warns when `data/*.db` exists but the container does not use it.
-- **Restart:** `GALF_NAS_SSH=user@atabey scripts/sync.sh --apply --restart` asks, then runs `cd /volume1/docker/Galf && docker compose up -d --build` over ssh.
+- **Restart:** `scripts/sync.sh --apply --restart` asks y/N, then runs `cd /volume1/docker/Galf && sudo /usr/local/bin/docker compose up -d --build` over `ssh -t josealma@atabey`. ssh (and sudo) prompt for the password; nothing is stored. Override with `GALF_NAS_SSH` / `GALF_NAS_DOCKER`.
 - Rollback: `tar -xzf .sync-backups/<ts>/code-before.tgz -C /Volumes/docker/Galf`, move files back from `legacy-python/<ts>/`.
 
 ---
