@@ -1,0 +1,11 @@
+# Keep the build context small; data lives in the /data volume.
+.git
+data/
+instance/
+thoughts/
+node_modules/
+dist/
+**/.DS_Store
+.vscode/
+.claude/
+.odysseus*
