@@ -9,3 +9,5 @@ dist/
 .vscode/
 .claude/
 .odysseus*
+.sync-backups/
+legacy-python/

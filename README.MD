@@ -165,6 +165,25 @@ Galf was rewritten from Python/Flask to TypeScript/Node with identical behaviour
 
 ---
 
+## Deploying to the NAS (`scripts/sync.sh`)
+
+Copies **source only** (server/, client/, templates/, scripts/, package files, Dockerfile, compose, docs) to `/Volumes/docker/Galf`; the Docker image builds from it. It never touches `data/`, `*.db`, `*.sqlite*`, `.env`, `instance/`, `uploads/`.
+
+```bash
+scripts/sync.sh                # dry-run (default): lists changes, warns, writes nothing
+scripts/sync.sh --apply        # backup, move old Python files, sync, verify data unchanged
+scripts/sync.sh --restart      # also prints the NAS rebuild command (never runs it)
+```
+
+- Refuses if `/Volumes/docker` is unmounted or the destination is not `/Volumes/docker/Galf`. `--apply` refuses on a dirty git tree unless `--allow-dirty`.
+- Before writing: previous code state saved to `Galf/.sync-backups/<timestamp>/` (code only, never the DB). Old Python files go to `Galf/legacy-python/<timestamp>/` (moved, not deleted).
+- After writing: checksums of everything in `data/` and every DB file are compared with the pre-sync values.
+- Only `server/`, `client/`, `scripts/` have stale files pruned; nothing else is deleted.
+- **First deploy:** the new `docker-compose.yml` replaces the old one (the old `:/app` bind mount would hide the built app; default port changes 5002 → 5003). Data stays in the `galf-data` volume. Back it up first (see above), then on the NAS: `cd /volume1/docker/Galf && docker compose up -d --build`.
+- Rollback: `tar -xzf .sync-backups/<ts>/code-before.tgz -C /Volumes/docker/Galf`, move files back from `legacy-python/<ts>/`.
+
+---
+
 ## Development
 
 ```
