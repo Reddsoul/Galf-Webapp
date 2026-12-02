@@ -39,3 +39,10 @@ Defense in depth: itemized dry-run output is scanned; any protected path in the 
 3. Port change 5002->5003 and SECRET_KEY removal via new compose: user must confirm any reverse-proxy/bookmarks.
 4. Take volume backup first (`docker run ... tar` in README) — recommended before first rebuild.
 5. NAS .git/AGENTS.md/.gitignore describe the Python app; left untouched.
+
+## Update (owner feedback)
+- Prod port stays 5002 (dev 5003, deliberate): sync stages docker-compose.yml with the port rewritten; repo file unchanged.
+- NAS data/galf.db is live user data; never touched. Compose uses named volume galf-data, so which one the container reads must be confirmed on the NAS before rebuild (script warns).
+- Every --apply copies NAS data/ to a local dir (~/galf-backups/<ts>) with checksum verification.
+- .gitignore and AGENTS.md (TS versions) are synced; NAS .git untouched.
+- --restart runs the rebuild over ssh ($GALF_NAS_SSH), after a y/N prompt.

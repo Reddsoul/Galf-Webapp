@@ -3,7 +3,7 @@
 #
 #   scripts/sync.sh                 dry-run (default): shows what would change
 #   scripts/sync.sh --apply         really sync (backup + legacy-python move first)
-#   scripts/sync.sh --restart       also print the NAS rebuild command (never runs it)
+#   scripts/sync.sh --restart       after --apply, rebuild on the NAS over ssh (needs GALF_NAS_SSH, asks first)
 #   scripts/sync.sh --dest DIR      test destination (must be OUTSIDE /Volumes/docker)
 #   scripts/sync.sh --allow-dirty   allow --apply with uncommitted changes
 #
@@ -13,12 +13,19 @@ set -euo pipefail
 PROD_MOUNT="/Volumes/docker"
 PROD_DEST="/Volumes/docker/Galf"
 NAS_COMPOSE_DIR="/volume1/docker/Galf"
+# Prod listens on 5002; dev/repo default is 5003 (deliberate). The synced compose gets the prod port.
+PROD_PORT=5002
+DEV_PORT=5003
+# Local (non-NAS) backup of DEST/data taken before every --apply.
+BACKUP_ROOT="${GALF_BACKUP_DIR:-$HOME/galf-backups}"
+# ssh target for --restart, e.g. GALF_NAS_SSH=user@atabey. No default on purpose.
+NAS_SSH="${GALF_NAS_SSH:-}"
 
 # Whitelist of what gets synced.
 SYNC_DIRS_DELETE=(server client scripts)   # --delete allowed (stale .ts would break tsc)
 SYNC_DIRS_KEEP=(templates)                 # never deleted
 SYNC_FILES=(package.json package-lock.json tsconfig.json Dockerfile docker-compose.yml
-            .dockerignore MANUAL.md README.MD LICENSE)
+            .dockerignore .gitignore AGENTS.md MANUAL.md README.MD LICENSE)
 LEGACY_PY=(Backend.py app.py models.py ocr_llm.py scorecard_ocr.py requirements.txt __pycache__)
 
 # Hard excludes, applied to every rsync call. Protect data in all forms.
@@ -83,6 +90,12 @@ trap 'rm -rf "$WORK"' EXIT
 EXCLUDES="$WORK/excludes"
 printf '%s\n' "${PROTECT_PATTERNS[@]}" > "$EXCLUDES"
 
+# Staged copy of docker-compose.yml with the prod port (repo file stays on the dev port).
+STAGE="$WORK/stage"; mkdir -p "$STAGE"
+sed "s/$DEV_PORT/$PROD_PORT/g" "$SRC/docker-compose.yml" > "$STAGE/docker-compose.yml"
+grep -q "$PROD_PORT" "$STAGE/docker-compose.yml" || die "port rewrite failed"
+! grep -q "$DEV_PORT" "$STAGE/docker-compose.yml" || die "dev port left in staged compose"
+
 # rsync flags valid on openrsync / rsync 2.6.9 and SMB shares.
 RSYNC_BASE=(rsync -rlt --no-perms --no-owner --no-group --omit-dir-times --checksum
             --exclude-from="$EXCLUDES")
@@ -107,16 +120,17 @@ info "Protected data fingerprint: $(grep -c . "$WORK/data.before") entries (hash
 # $1 = src path (rel to SRC), $2 = dest path (rel to DEST), $3 = "delete"|"keep", $4.. extra flags
 run_leg() {
   local s="$1" d="$2" mode="$3"; shift 3
+  local base="${LEG_BASE:-$SRC}"
   local args=("${RSYNC_BASE[@]}" --itemize-changes "$@")
   [ "$mode" = delete ] && args+=(--delete)
-  if [ -d "$SRC/$s" ]; then
+  if [ -d "$base/$s" ]; then
     mkdir -p "$DEST/$d"   # only called with whitelisted code dirs
-    args+=("$SRC/$s/" "$DEST/$d/")
+    args+=("$base/$s/" "$DEST/$d/")
   else
-    args+=("$SRC/$s" "$DEST/$d")
+    args+=("$base/$s" "$DEST/$d")
   fi
   # prefix each itemized name with its leg path so output shows full relative paths
-  local pre="$d/"; [ -d "$SRC/$s" ] || pre=""
+  local pre="$d/"; [ -d "$base/$s" ] || pre=""
   "${args[@]}" | sed -E -e "s#^(\*deleting +)#\1$pre#" -e "t" -e "s#^(.{11} )#\1$pre#"
 }
 
@@ -125,10 +139,11 @@ run_all() { # extra rsync flags in "$@"
   for x in "${SYNC_DIRS_DELETE[@]}"; do run_leg "$x" "$x" delete "$@"; done
   for x in "${SYNC_DIRS_KEEP[@]}";   do run_leg "$x" "$x" keep   "$@"; done
   for f in "${SYNC_FILES[@]}"; do
-    [ -e "$SRC/$f" ] || continue
+    local b="$SRC"; [ "$f" = docker-compose.yml ] && b="$STAGE"
+    [ -e "$b/$f" ] || continue
     # openrsync lists unchanged single files as sent; skip identical ones ourselves
-    cmp -s "$SRC/$f" "$DEST/$f" 2>/dev/null && continue
-    run_leg "$f" "$f" keep "$@"
+    cmp -s "$b/$f" "$DEST/$f" 2>/dev/null && continue
+    LEG_BASE="$b" run_leg "$f" "$f" keep "$@"
   done
   return 0
 }
@@ -160,12 +175,16 @@ info "files to delete     : $N_DEL (only inside server/ client/ scripts/)"
 info "legacy python found : ${LEGACY_FOUND[*]:-none} -> would move to legacy-python/$TS/"
 
 # compose/port warnings
-if [ -f "$DEST/docker-compose.yml" ] && ! cmp -s "$DEST/docker-compose.yml" "$SRC/docker-compose.yml"; then
+if [ -f "$DEST/docker-compose.yml" ] && ! cmp -s "$DEST/docker-compose.yml" "$STAGE/docker-compose.yml"; then
   warn "docker-compose.yml on DEST will be REPLACED. Diff (dest -> new):"
-  diff -u "$DEST/docker-compose.yml" "$SRC/docker-compose.yml" | sed 's/^/        /' >&2 || true
+  diff -u "$DEST/docker-compose.yml" "$STAGE/docker-compose.yml" | sed 's/^/        /' >&2 || true
   grep -q ':/app' "$DEST/docker-compose.yml" && \
     warn "old compose bind-mounts :/app (would shadow the new image) — replacing it is required."
-  warn "check: port default 5002 -> 5003, SECRET_KEY no longer used, data stays in named volume galf-data."
+  warn "port stays $PROD_PORT (prod); SECRET_KEY is no longer used by the TS app."
+fi
+if grep -q 'galf-data:/data' "$STAGE/docker-compose.yml" && ls "$DEST"/data/*.db >/dev/null 2>&1; then
+  warn "DEST/data/*.db exists but compose stores live data in named volume galf-data, NOT in DEST/data."
+  warn "confirm which holds the live DB before rebuilding:  docker volume inspect galf-data  (on the NAS)"
 fi
 [ -f "$DEST/.env" ] && info "note: DEST/.env exists and is left untouched."
 
@@ -174,8 +193,7 @@ if [ "$APPLY" -ne 1 ]; then
   info "DRY RUN only — nothing written. Re-run with --apply to sync."
   info "(data fingerprint not re-checked: no writes happened)"
   if [ "$RESTART" -eq 1 ]; then
-    info ""; info "After --apply, rebuild on the NAS (not run by this script):"
-    info "  cd $NAS_COMPOSE_DIR && docker compose up -d --build"
+    info ""; info "--restart only acts together with --apply (it would run over ssh to \$GALF_NAS_SSH)."
   fi
   exit 0
 fi
@@ -184,6 +202,18 @@ fi
 BK="$DEST/.sync-backups/$TS"
 info ""
 info "== APPLY =="
+# Local copy of data/ (read from DEST, written OUTSIDE it) with checksum verification.
+if [ -d "$DEST/data" ]; then
+  DB_BK="$BACKUP_ROOT/$TS"
+  case "$DB_BK/" in "$DEST"/*|"$PROD_MOUNT"/*) die "backup dir must be outside DEST/NAS: $DB_BK" ;; esac
+  mkdir -p "$DB_BK"
+  cp -Rp "$DEST/data" "$DB_BK/"
+  ( cd "$DEST/data" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+      a="$(shasum -a 256 < "$f" | cut -d' ' -f1)"; b="$(shasum -a 256 < "$DB_BK/data/$f" | cut -d' ' -f1)"
+      [ "$a" = "$b" ] || { echo "backup mismatch: $f" >&2; exit 1; }
+    done ) || die "data backup verification failed (nothing synced yet)"
+  info "data bak: $DB_BK/data (verified)"
+fi
 mkdir -p "$BK"
 
 # Backup previous code state (never data): every existing path we will overwrite.
@@ -226,6 +256,15 @@ fi
 
 info ""
 info "Done. Rollback: tar -xzf $BK/code-before.tgz -C $DEST ; move legacy files back from legacy-python/$TS/"
-info "Next (on the NAS, not run by this script):"
-info "  cd $NAS_COMPOSE_DIR && docker compose up -d --build"
-info "Take a galf-data volume backup first (README: Backing Up Your Data)."
+REBUILD_CMD="cd $NAS_COMPOSE_DIR && docker compose up -d --build"
+if [ "$RESTART" -eq 1 ]; then
+  [ -n "$NAS_SSH" ] || die "--restart needs GALF_NAS_SSH (e.g. user@atabey). Sync done; run manually: $REBUILD_CMD"
+  [ "$CUSTOM_DEST" -eq 0 ] || die "--restart is only for the prod destination"
+  printf 'Run on %s: %s ? [y/N] ' "$NAS_SSH" "$REBUILD_CMD"
+  read -r ans </dev/tty || ans=n
+  if [ "$ans" = y ]; then ssh "$NAS_SSH" "$REBUILD_CMD"; else info "skipped restart"; fi
+else
+  info "Next (on the NAS, or re-run with --restart and GALF_NAS_SSH):"
+  info "  $REBUILD_CMD"
+fi
+info "Local data backup is in $BACKUP_ROOT. For the named volume see README (Backing Up Your Data)."

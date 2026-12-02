@@ -172,14 +172,17 @@ Copies **source only** (server/, client/, templates/, scripts/, package files, D
 ```bash
 scripts/sync.sh                # dry-run (default): lists changes, warns, writes nothing
 scripts/sync.sh --apply        # backup, move old Python files, sync, verify data unchanged
-scripts/sync.sh --restart      # also prints the NAS rebuild command (never runs it)
+scripts/sync.sh --apply --restart   # then rebuild on the NAS over ssh (needs GALF_NAS_SSH; asks first)
 ```
 
 - Refuses if `/Volumes/docker` is unmounted or the destination is not `/Volumes/docker/Galf`. `--apply` refuses on a dirty git tree unless `--allow-dirty`.
 - Before writing: previous code state saved to `Galf/.sync-backups/<timestamp>/` (code only, never the DB). Old Python files go to `Galf/legacy-python/<timestamp>/` (moved, not deleted).
 - After writing: checksums of everything in `data/` and every DB file are compared with the pre-sync values.
 - Only `server/`, `client/`, `scripts/` have stale files pruned; nothing else is deleted.
-- **First deploy:** the new `docker-compose.yml` replaces the old one (the old `:/app` bind mount would hide the built app; default port changes 5002 → 5003). Data stays in the `galf-data` volume. Back it up first (see above), then on the NAS: `cd /volume1/docker/Galf && docker compose up -d --build`.
+- **Port:** prod stays on `5002`; the repo default is `5003` (dev). The script rewrites the compose port to 5002 when syncing, so the repo file never changes.
+- **First deploy:** the new `docker-compose.yml` replaces the old one (the old `:/app` bind mount would hide the built app). The script also syncs `.gitignore` and `AGENTS.md` (the TypeScript versions). The NAS `.git` is never modified.
+- **Data:** before every `--apply` the script copies `Galf/data/` to `~/galf-backups/<ts>/` (override with `GALF_BACKUP_DIR`) and verifies checksums. If compose uses the named volume `galf-data`, back that up too (see above); the script warns when `data/*.db` exists but the container does not use it.
+- **Restart:** `GALF_NAS_SSH=user@atabey scripts/sync.sh --apply --restart` asks, then runs `cd /volume1/docker/Galf && docker compose up -d --build` over ssh.
 - Rollback: `tar -xzf .sync-backups/<ts>/code-before.tgz -C /Volumes/docker/Galf`, move files back from `legacy-python/<ts>/`.
 
 ---
