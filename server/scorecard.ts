@@ -3,8 +3,6 @@ import type { GolfBackend } from "./backend.js";
 import type { JsonObj, RoundDict } from "./types.js";
 import { roundHoleLayout, strokesPerHole } from "./whs.js";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 const sum = (a: any[]) => a.reduce((s: number, v: number | null) => s + (v ?? 0), 0);
 const nonEmpty = (a: unknown) => Array.isArray(a) && a.length > 0;
 

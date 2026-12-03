@@ -14,10 +14,8 @@ import type {
 } from "./types.js";
 import { adjustedGross, courseHandicap, differential } from "./whs.js";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 // Club categories for analytics (category is the only field used)
-export const CLUB_CATEGORIES: Record<string, string> = {
+const CLUB_CATEGORIES: Record<string, string> = {
   Driver: "driver",
   "3 Wood": "wood",
   "5 Wood": "wood",
@@ -45,7 +43,7 @@ export const CLUB_CATEGORIES: Record<string, string> = {
 const STATS_CACHE_VERSION = 4;
 
 // Defaults for the settings bag; unknown keys sent by the client are ignored.
-export const DEFAULT_SETTINGS: Record<string, unknown> = {
+const DEFAULT_SETTINGS: Record<string, unknown> = {
   theme: "green", // "green" | "burgundy"
   ocr_enabled: true, // show Scan Card + allow /api/courses/scan
   sim_in_handicap: false, // opt in: serious sim rounds feed the handicap index
@@ -161,7 +159,7 @@ function clubToDict(c: any): ClubDict {
   return d;
 }
 
-export function trainingToDict(s: any): TrainingDict {
+function trainingToDict(s: any): TrainingDict {
   return {
     id: s.id,
     date: s.date,

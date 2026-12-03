@@ -1,7 +1,6 @@
 /**
- * HTTP layer (port of the original Flask app.py). Plain node:http with a small router so the
- * Flask/Werkzeug behaviour the client relies on is reproduced exactly:
- * 404 vs 405, <path:name> and <int:id> converters, jsonify output, static
+ * HTTP layer. Plain node:http with a small router that gives the client the
+ * behaviour it relies on: 404 vs 405, <path:name> and <int:id> converters, jsonify output, static
  * file headers, gzip and asset caching.
  */
 import fs from "node:fs";
@@ -16,8 +15,6 @@ import { asText } from "./num.js";
 import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
 import { generateScorecardData } from "./scorecard.js";
 import type { JsonObj } from "./types.js";
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 const OCR_KEYS = ["ocr_llm_url", "ocr_llm_model", "ocr_llm_api_key", "ocr_llm_verified"];
 
@@ -61,7 +58,7 @@ const SERVER_ERROR_HTML =
 const html = (status: number, body: string) => new Res(status, Buffer.from(body, "utf8"), "text/html; charset=utf-8");
 const notFound = () => html(404, NOT_FOUND_HTML);
 
-/** Thrown to short-circuit a handler with a ready response (Flask abort()). */
+/** Thrown to short-circuit a handler with a ready response (like an HTTP abort). */
 class Abort {
   constructor(public readonly res: Res) {}
 }
@@ -89,7 +86,7 @@ class Req {
     let data: unknown = null;
     if (isJson) {
       try {
-        data = parsePythonJson(this.raw.toString("utf8"));
+        data = parseLenientJson(this.raw.toString("utf8"));
       } catch {
         data = null;
       }
@@ -101,24 +98,26 @@ class Req {
   }
 }
 
-/** json.loads also accepts NaN / Infinity / -Infinity. */
-function parsePythonJson(text: string): unknown {
+/** Like JSON.parse, but also accepts bare NaN / Infinity / -Infinity. */
+function parseLenientJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (e) {
     if (!/NaN|Infinity/.test(text)) throw e;
     // Replace bare NaN/Infinity tokens outside strings with sentinels.
     const marked = text.replace(/("(?:[^"\\]|\\.)*")|(-?Infinity|NaN)/g, (_m, str, tok) =>
-      str ? str : `{"__pyfloat__":"${tok}"}`,
+      str ? str : `{"__nonfinite__":"${tok}"}`,
     );
     return JSON.parse(marked, (_k, v) =>
-      v && typeof v === "object" && "__pyfloat__" in v ? Number(v.__pyfloat__ === "NaN" ? NaN : v.__pyfloat__) : v,
+      v && typeof v === "object" && "__nonfinite__" in v
+        ? Number(v.__nonfinite__ === "NaN" ? NaN : v.__nonfinite__)
+        : v,
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Router (Werkzeug semantics: static path parts beat converters; a matching
+// Router (static path parts beat converters; a matching
 // path with the wrong method is a 405)
 // ---------------------------------------------------------------------------
 
@@ -181,7 +180,7 @@ class Router {
 }
 
 // ---------------------------------------------------------------------------
-// Static files (Flask send_from_directory)
+// Static files
 // ---------------------------------------------------------------------------
 
 const MIME: Record<string, string> = {
@@ -310,7 +309,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   // --- shell ---
   router.add(["GET"], "/", () => {
     let tpl = fs.readFileSync(path.join(appDir, "templates", "index.html"), "utf8");
-    if (tpl.endsWith("\n")) tpl = tpl.slice(0, -1); // Jinja drops one trailing newline
+    if (tpl.endsWith("\n")) tpl = tpl.slice(0, -1); // the template renders without its trailing newline
     const body = tpl.replace(/\{\{\s*v\s*\}\}/g, String(assetVersion()));
     return new Res(200, Buffer.from(body, "utf8"), "text/html; charset=utf-8");
   });
@@ -536,7 +535,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       const url = new URL(inc.url ?? "/", "http://localhost");
       let p: string;
       try {
-        // WSGI PATH_INFO is percent-decoded (so %2F becomes "/")
+        // route on the percent-decoded path (so %2F becomes "/")
         p = decodeURIComponent(url.pathname);
       } catch {
         p = url.pathname;

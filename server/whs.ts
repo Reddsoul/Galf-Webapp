@@ -54,7 +54,7 @@ export function strokesPerHole(ch: number | null, hcps: number[]): number[] {
   return out;
 }
 
-export function isNine(r: RoundLike): boolean {
+function isNine(r: RoundLike): boolean {
   return r.holes_choice === "front_9" || r.holes_choice === "back_9" || r.holes_played === 9;
 }
 
@@ -63,7 +63,7 @@ function truthyList<T>(v: T[] | null | undefined): v is T[] {
 }
 
 /** A recorded hole score (null/blank holes are skipped). */
-export function isNumberScore(v: unknown): v is number {
+function isNumberScore(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 

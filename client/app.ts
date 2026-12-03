@@ -140,7 +140,7 @@ async function api(path: string, opts: ApiOpts = {}) {
   try {
     data = await res.json();
   } catch (e) {
-    // Non-JSON body (e.g. a Flask 500 HTML page): report the server error,
+    // Non-JSON body (e.g. an HTML error page): report the server error,
     // not a misleading "network error".
     return { ok: false, error: res.ok ? "Bad response from server" : `Server error (${res.status})` };
   }
@@ -157,7 +157,7 @@ function errorCardHtml(err, retryFn) {
   </div>`;
 }
 
-// Handicap hero text from the server's handicap_progress (Backend.handicap_progress).
+// Handicap hero text from the server's handicap_progress field.
 // Returns {value, pending, label, sub}.
 function handicapHero(index, P) {
   if (index != null) return { value: index.toFixed(1), pending: false, label: "Handicap Index", sub: "" };
@@ -3148,7 +3148,7 @@ function showFinishOrExtend() {
 }
 
 /* WHS stroke allocation, mirrored from server/whs.ts (courseHandicap /
-   strokes_per_hole) so live entry can show "HCP 7 •" without a request. */
+   strokesPerHole) so live entry can show "HCP 7 •" without a request. */
 function courseHandicapJs(index, tee, par, nine, fullPar) {
   if (index == null || !tee || tee.rating == null || !tee.slope) return null;
   const r = tee.rating,
