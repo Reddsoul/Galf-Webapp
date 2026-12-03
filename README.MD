@@ -24,7 +24,7 @@ A self-hosted mobile golf companion that lives on your iPhone. Log rounds, track
 
 ## Requirements
 
-- Docker (recommended), **or** Node.js 22.13+ (24 LTS recommended)
+- Docker (recommended), **or** Node.js 22.14+ (24 LTS recommended)
 
 No accounts, no external services, no telemetry. The app runs fully on your own hardware. The only thing fetched from the internet is the `marked` markdown library (loaded from a CDN to render the in-app manual); the browser caches it, and the rest of the app works offline.
 

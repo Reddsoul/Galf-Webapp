@@ -5,7 +5,7 @@
   "description": "Galf golf companion — TypeScript server + client",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.14"
   },
   "scripts": {
     "build:server": "tsc -p tsconfig.build.json",

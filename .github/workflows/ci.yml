@@ -13,8 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # engines floor (stripTypeScriptTypes needs >=22.13) and the Docker image's Node
-        node: ["22.13", "24"]
+        # engines floor and the Docker image's Node. The floor is 22.14:
+        # stripTypeScriptTypes needs 22.13, and better-sqlite3's prebuilds
+        # target N-API 10, which 22.13 lacks (the addon segfaults on load).
+        node: ["22.14", "24"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

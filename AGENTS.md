@@ -1,6 +1,6 @@
 # AGENTS.md — Galf
 
-Golf companion web app. TypeScript (Node 24 LTS, 22.13+ supported), SQLite via better-sqlite3, sharp for images. Runs in Docker.
+Golf companion web app. TypeScript (Node 24 LTS, 22.14+ supported), SQLite via better-sqlite3, sharp for images. Runs in Docker.
 
 ## Layout
 
