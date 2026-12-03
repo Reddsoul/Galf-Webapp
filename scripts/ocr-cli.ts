@@ -10,6 +10,10 @@ if (!file) {
   console.error("Usage: npx tsx scripts/ocr-cli.ts <image_path>");
   process.exit(1);
 }
-const client = new LLMScorecardOCR(process.env.OCR_LLM_URL, process.env.OCR_LLM_MODEL, process.env.OCR_LLM_API_KEY ?? "");
+const client = new LLMScorecardOCR(
+  process.env.OCR_LLM_URL,
+  process.env.OCR_LLM_MODEL,
+  process.env.OCR_LLM_API_KEY ?? "",
+);
 const out = await client.processImage(fs.readFileSync(file));
 console.log(JSON.stringify(out, null, 2));

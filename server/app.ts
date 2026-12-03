@@ -81,7 +81,10 @@ class Req {
 
   /** request.get_json(silent=True) must be a dict, else 400. */
   jsonBody(): JsonObj {
-    const ct = String(this.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    const ct = String(this.headers["content-type"] ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
     const isJson = ct === "application/json" || (ct.startsWith("application/") && ct.endsWith("+json"));
     let data: unknown = null;
     if (isJson) {
@@ -368,7 +371,10 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       return json(await client.processImage(image));
     } catch (e) {
       if (e instanceof ImageError) {
-        return json({ error: "Could not read image", tip: "Try better lighting or a flatter angle", detail: e.message }, 400);
+        return json(
+          { error: "Could not read image", tip: "Try better lighting or a flatter angle", detail: e.message },
+          400,
+        );
       }
       if (e instanceof LLMError) {
         process.stderr.write(`[galf] LLM scan failed: ${e.message}\n`);
@@ -412,7 +418,9 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   // --- clubs ---
   router.add(["GET"], "/api/clubs", () => json(backend.getClubsSortedByDistance()));
   router.add(["POST"], "/api/clubs", (req) => json({ ok: backend.addClub(req.jsonBody()) }));
-  router.add(["PUT"], "/api/clubs/<path:name>", (req, { name }) => json({ ok: backend.updateClub(name, req.jsonBody()) }));
+  router.add(["PUT"], "/api/clubs/<path:name>", (req, { name }) =>
+    json({ ok: backend.updateClub(name, req.jsonBody()) }),
+  );
   router.add(["DELETE"], "/api/clubs/<path:name>", (_req, { name }) => {
     backend.deleteClub(name);
     return json({ ok: true });
@@ -464,7 +472,12 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
     if (!key && !truthy(data.clear_key)) key = backend.userPrefs.ocr_llm_api_key ?? "";
     const result: JsonObj = await new LLMScorecardOCR(url, model, key).check();
     if (truthy(result.ok)) {
-      Object.assign(backend.userPrefs, { ocr_llm_url: url, ocr_llm_model: model, ocr_llm_api_key: key, ocr_llm_verified: true });
+      Object.assign(backend.userPrefs, {
+        ocr_llm_url: url,
+        ocr_llm_model: model,
+        ocr_llm_api_key: key,
+        ocr_llm_verified: true,
+      });
       backend.saveUserPrefs();
     }
     result.prefs = publicPrefs();
@@ -488,7 +501,9 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       return await m.handler(req, m.params);
     } catch (e) {
       if (e instanceof Abort) return e.res;
-      process.stderr.write(`[galf] ${req.method} ${req.path} failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+      process.stderr.write(
+        `[galf] ${req.method} ${req.path} failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`,
+      );
       return html(500, SERVER_ERROR_HTML);
     }
   }
@@ -498,7 +513,12 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       res.headers["Cache-Control"] = "public, max-age=31536000, immutable";
     }
     const accept = String(req.headers["accept-encoding"] ?? "").toLowerCase();
-    if (res.status === 200 && GZIP_TYPES.has(res.mimetype) && !res.headers["Content-Encoding"] && accept.includes("gzip")) {
+    if (
+      res.status === 200 &&
+      GZIP_TYPES.has(res.mimetype) &&
+      !res.headers["Content-Encoding"] &&
+      accept.includes("gzip")
+    ) {
       if (res.body.length >= 1024) {
         res.body = zlib.gzipSync(res.body, { level: 6 });
         res.headers["Content-Encoding"] = "gzip";

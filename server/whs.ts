@@ -77,7 +77,11 @@ export function roundHoleLayout(
   course: CourseDict | null | undefined,
 ): [number[], number[], number[] | null] {
   const pars: number[] = truthyList(r.pars) ? r.pars : truthyList(course?.pars) ? course!.pars : [];
-  let hcp: number[] | null = truthyList(r.hole_hcp) ? r.hole_hcp : truthyList(course?.hole_hcp) ? course!.hole_hcp! : null;
+  let hcp: number[] | null = truthyList(r.hole_hcp)
+    ? r.hole_hcp
+    : truthyList(course?.hole_hcp)
+      ? course!.hole_hcp!
+      : null;
   if (hcp && hcp.length !== pars.length) hcp = null;
   const scores = (truthyList(r.scores) ? r.scores : []) as unknown[];
   const holes: number[] = [];
@@ -94,7 +98,11 @@ export function roundHoleLayout(
  * strokes are spread evenly (ceil(ch / n) per hole) — lenient, never harsher
  * than the true cap.
  */
-export function adjustedGross(r: RoundLike, index: number | null, course: CourseDict | null | undefined): number | null {
+export function adjustedGross(
+  r: RoundLike,
+  index: number | null,
+  course: CourseDict | null | undefined,
+): number | null {
   const total = r.total_score ?? null;
   const [holes, pars, hcp] = roundHoleLayout(r, course);
   if (!holes.length || total === null) return total;
@@ -104,7 +112,14 @@ export function adjustedGross(r: RoundLike, index: number | null, course: Course
     caps = holes.map((i) => pars[i] + 5);
   } else {
     const par = holes.reduce((s, i) => s + pars[i], 0);
-    const ch = courseHandicap(index, r.tee_slope, r.tee_rating, par, isNine(r), pars.reduce((a, b) => a + b, 0));
+    const ch = courseHandicap(
+      index,
+      r.tee_slope,
+      r.tee_rating,
+      par,
+      isNine(r),
+      pars.reduce((a, b) => a + b, 0),
+    );
     if (ch === null) {
       caps = holes.map((i) => pars[i] + 5);
     } else if (hcp) {
@@ -126,8 +141,20 @@ export function adjustedGross(r: RoundLike, index: number | null, course: Course
 }
 
 /** 113 x (score - rating) / slope, to one decimal; null on bad input. */
-export function differential(score: number | null | undefined, rating: number | null | undefined, slope: number | null | undefined): number | null {
-  if (score === null || score === undefined || rating === null || rating === undefined || slope === null || slope === undefined) return null;
+export function differential(
+  score: number | null | undefined,
+  rating: number | null | undefined,
+  slope: number | null | undefined,
+): number | null {
+  if (
+    score === null ||
+    score === undefined ||
+    rating === null ||
+    rating === undefined ||
+    slope === null ||
+    slope === undefined
+  )
+    return null;
   if (slope === 0) return null;
   return roundTo((113 * (score - rating)) / slope, 1);
 }

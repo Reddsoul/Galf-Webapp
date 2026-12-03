@@ -47,8 +47,7 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   const back9Scores = scores.length > 9 ? scores.slice(9, 18).filter((s) => s !== null) : [];
   // Filter putts with the same mask as scores so indices line up in the UI.
   const front9Putts = scores.slice(0, 9).flatMap((s, i) => (s !== null ? [putts[i]] : []));
-  const back9Putts =
-    scores.length > 9 ? scores.slice(9, 18).flatMap((s, i) => (s !== null ? [putts[9 + i]] : [])) : [];
+  const back9Putts = scores.length > 9 ? scores.slice(9, 18).flatMap((s, i) => (s !== null ? [putts[9 + i]] : [])) : [];
   const front9Pars = pars.slice(0, 9);
   const back9Pars = pars.length > 9 ? pars.slice(9, 18) : [];
   const front9Yards = yardages.length >= 9 ? yardages.slice(0, 9) : yardages;

@@ -19,13 +19,26 @@ import type {
 // Club categories for analytics (category is the only field used)
 export const CLUB_CATEGORIES: Record<string, string> = {
   Driver: "driver",
-  "3 Wood": "wood", "5 Wood": "wood", "7 Wood": "wood",
-  Hybrid: "hybrid", "2 Hybrid": "hybrid", "3 Hybrid": "hybrid",
-  "4 Hybrid": "hybrid", "5 Hybrid": "hybrid",
-  "2 Iron": "iron", "3 Iron": "iron", "4 Iron": "iron",
-  "5 Iron": "iron", "6 Iron": "iron", "7 Iron": "iron",
-  "8 Iron": "iron", "9 Iron": "iron",
-  PW: "wedge", GW: "wedge", SW: "wedge", LW: "wedge",
+  "3 Wood": "wood",
+  "5 Wood": "wood",
+  "7 Wood": "wood",
+  Hybrid: "hybrid",
+  "2 Hybrid": "hybrid",
+  "3 Hybrid": "hybrid",
+  "4 Hybrid": "hybrid",
+  "5 Hybrid": "hybrid",
+  "2 Iron": "iron",
+  "3 Iron": "iron",
+  "4 Iron": "iron",
+  "5 Iron": "iron",
+  "6 Iron": "iron",
+  "7 Iron": "iron",
+  "8 Iron": "iron",
+  "9 Iron": "iron",
+  PW: "wedge",
+  GW: "wedge",
+  SW: "wedge",
+  LW: "wedge",
   Putter: "putter",
 };
 
@@ -271,9 +284,7 @@ export class GolfBackend {
       return null;
     }
     if (typeof name !== "string" && typeof name !== "number") return null;
-    const c = this.db
-      .prepare("SELECT * FROM courses WHERE user_id = ? AND name = ? LIMIT 1")
-      .get(this.userId, b(name));
+    const c = this.db.prepare("SELECT * FROM courses WHERE user_id = ? AND name = ? LIMIT 1").get(this.userId, b(name));
     return c ? this.courseToDict(c) : null;
   }
 
@@ -411,7 +422,9 @@ export class GolfBackend {
     // Home club follows a rename once no course is left under the old name
     const home = this.userPrefs.home_club || "";
     if (home && oldClub === home && cd.club && cd.club !== home) {
-      const left = this.db.prepare("SELECT 1 FROM courses WHERE user_id = ? AND club = ? LIMIT 1").get(this.userId, home);
+      const left = this.db
+        .prepare("SELECT 1 FROM courses WHERE user_id = ? AND club = ? LIMIT 1")
+        .get(this.userId, home);
       if (!left) {
         this.userPrefs.home_club = cd.club;
         this.saveUserPrefs();
@@ -423,7 +436,9 @@ export class GolfBackend {
   deleteCourse(name: string): void {
     // Delete every row with this name so legacy duplicates go together and
     // the DB matches what the client removes from its list.
-    const rows = this.db.prepare("SELECT id FROM courses WHERE user_id = ? AND name = ?").all(this.userId, name) as any[];
+    const rows = this.db
+      .prepare("SELECT id FROM courses WHERE user_id = ? AND name = ?")
+      .all(this.userId, name) as any[];
     this.db.transaction(() => {
       for (const r of rows) {
         this.db.prepare("DELETE FROM tee_boxes WHERE course_id = ?").run(r.id);
@@ -457,7 +472,8 @@ export class GolfBackend {
       throw new ClientError(`Invalid holes_choice: ${asText(holesChoice)}`);
     }
     const holesPlayed = get(rd, "holes_played", 18);
-    if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18)) throw new ClientError("Invalid holes_played");
+    if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18))
+      throw new ClientError("Invalid holes_played");
     const scores = truthy(get(rd, "scores")) ? get(rd, "scores") : [];
     if (!Array.isArray(scores)) throw new ClientError("scores must be a list");
     const pars = course.pars;
@@ -649,8 +665,7 @@ export class GolfBackend {
     const nines = this.eligibleRounds(all).filter((r) => r.holes_played === 9);
     const paired = series.filter((x) => "_paired" in x.entry).length;
     const simsExcluded =
-      !truthy(this.userPrefs.sim_in_handicap) &&
-      all.some((r) => r.is_sim && r.is_serious && r.round_type === "solo");
+      !truthy(this.userPrefs.sim_in_handicap) && all.some((r) => r.is_sim && r.is_serious && r.round_type === "solo");
     let provisional: number | null = null;
     if (n >= 1 && n <= 2) provisional = roundTo(Math.min(...series.map((x) => x.diff)) - 2.0, 1);
     return {
@@ -685,9 +700,17 @@ export class GolfBackend {
 
   private roundSummaryCounts(rounds: RoundDict[]): Record<string, number> {
     const c: Record<string, number> = {
-      total: 0, serious: 0, solo: 0, scramble: 0, sim: 0,
-      holes_18: 0, holes_9: 0, all_holes: 0,
-      hc_18: 0, hc_9: 0, hc_holes: 0,
+      total: 0,
+      serious: 0,
+      solo: 0,
+      scramble: 0,
+      sim: 0,
+      holes_18: 0,
+      holes_9: 0,
+      all_holes: 0,
+      hc_18: 0,
+      hc_9: 0,
+      hc_holes: 0,
     };
     for (const r of rounds) {
       c.total += 1;
@@ -728,9 +751,7 @@ export class GolfBackend {
     const out = this.differentialSeries(rounds ?? this.getRounds()).map((x) => {
       const r = x.entry;
       const label =
-        "_paired" in r
-          ? `${r.course_name} (F9 ${r._front.total_score} + B9 ${r._back.total_score})`
-          : r.course_name;
+        "_paired" in r ? `${r.course_name} (F9 ${r._front.total_score} + B9 ${r._back.total_score})` : r.course_name;
       return {
         diff: x.diff,
         course: label,
@@ -783,7 +804,9 @@ export class GolfBackend {
   }
 
   deleteClub(name: string): void {
-    const club = this.db.prepare("SELECT id FROM clubs WHERE user_id = ? AND name = ? LIMIT 1").get(this.userId, name) as any;
+    const club = this.db
+      .prepare("SELECT id FROM clubs WHERE user_id = ? AND name = ? LIMIT 1")
+      .get(this.userId, name) as any;
     if (club) this.db.prepare("DELETE FROM clubs WHERE id = ?").run(club.id);
   }
 
@@ -1118,7 +1141,9 @@ export class GolfBackend {
     let id = 0;
     this.db.transaction(() => {
       const info = this.db
-        .prepare("INSERT INTO training_sessions (user_id, date, drills, notes, duration_minutes) VALUES (?, ?, ?, ?, ?)")
+        .prepare(
+          "INSERT INTO training_sessions (user_id, date, drills, notes, duration_minutes) VALUES (?, ?, ?, ?, ?)",
+        )
         .run(
           this.userId,
           b(get(data, "date", localStamp(false))),
@@ -1172,12 +1197,21 @@ function adaptiveDrillTemplate(clubs: any[]): JsonObj[] {
       "Combine both feelings in the two-handed swings. " +
       "Recommended by Harvey Penick and widely used in modern practice curricula.",
     drills: [
-      { name: "10 swings — left arm only", resultType: "check",
-        desc: "Full-speed swings with left arm only. Feel the swing path and natural release through the ball." },
-      { name: "10 swings — right arm only", resultType: "check",
-        desc: "Full-speed swings with right arm only. Feel the power source and wrist hinge." },
-      { name: "10 swings — both arms", resultType: "check",
-        desc: "Full swings combining the feelings from each arm. Build rhythm before hitting your first shot." },
+      {
+        name: "10 swings — left arm only",
+        resultType: "check",
+        desc: "Full-speed swings with left arm only. Feel the swing path and natural release through the ball.",
+      },
+      {
+        name: "10 swings — right arm only",
+        resultType: "check",
+        desc: "Full-speed swings with right arm only. Feel the power source and wrist hinge.",
+      },
+      {
+        name: "10 swings — both arms",
+        resultType: "check",
+        desc: "Full swings combining the feelings from each arm. Build rhythm before hitting your first shot.",
+      },
     ],
   });
 
@@ -1186,20 +1220,51 @@ function adaptiveDrillTemplate(clubs: any[]): JsonObj[] {
     category: "PUTTING",
     clubs: [],
     drills: [
-      { name: "20 in a row from 3'", resultType: "streak", resultLabel: "Best streak",
-        desc: "Set up 3 feet from the hole. Make 20 consecutive putts — keep going past 20. Start over on any miss." },
-      { name: "8/10 from 6'", resultType: "count", target: 10, resultLabel: "Made",
-        desc: "Place 10 balls around the hole at 6 feet. Make at least 8 to pass." },
-      { name: "10 in a row from 20 ft", resultType: "streak", resultLabel: "Best streak",
-        desc: "From 20 feet, make 10 consecutive putts within a 3-foot circle. Start over on any miss." },
-      { name: "10 in a row from 30 ft", resultType: "streak", resultLabel: "Best streak",
-        desc: "From 30 feet, make 10 consecutive putts within a 3-foot circle. Lag putting focus. Start over on any miss." },
-      { name: "8/10 from 50 ft", resultType: "count", target: 10, resultLabel: "Made",
-        desc: "From 50 feet, get 8 of 10 putts to stop within a 3-foot circle of the hole." },
-      { name: "3 Strikes and You're Out", resultType: "count", resultLabel: "Total makes",
-        desc: "Putt from different spots around the hole. Three misses ends the game. Track total makes before striking out." },
-      { name: "20 Tee Game", resultType: "count", target: 20, resultLabel: "Made",
-        desc: "Place 20 tees at various distances and positions around the hole. Make as many as possible." },
+      {
+        name: "20 in a row from 3'",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "Set up 3 feet from the hole. Make 20 consecutive putts — keep going past 20. Start over on any miss.",
+      },
+      {
+        name: "8/10 from 6'",
+        resultType: "count",
+        target: 10,
+        resultLabel: "Made",
+        desc: "Place 10 balls around the hole at 6 feet. Make at least 8 to pass.",
+      },
+      {
+        name: "10 in a row from 20 ft",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "From 20 feet, make 10 consecutive putts within a 3-foot circle. Start over on any miss.",
+      },
+      {
+        name: "10 in a row from 30 ft",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "From 30 feet, make 10 consecutive putts within a 3-foot circle. Lag putting focus. Start over on any miss.",
+      },
+      {
+        name: "8/10 from 50 ft",
+        resultType: "count",
+        target: 10,
+        resultLabel: "Made",
+        desc: "From 50 feet, get 8 of 10 putts to stop within a 3-foot circle of the hole.",
+      },
+      {
+        name: "3 Strikes and You're Out",
+        resultType: "count",
+        resultLabel: "Total makes",
+        desc: "Putt from different spots around the hole. Three misses ends the game. Track total makes before striking out.",
+      },
+      {
+        name: "20 Tee Game",
+        resultType: "count",
+        target: 20,
+        resultLabel: "Made",
+        desc: "Place 20 tees at various distances and positions around the hole. Make as many as possible.",
+      },
     ],
   });
 

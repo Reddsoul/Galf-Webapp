@@ -13,7 +13,11 @@ import { openDatabase } from "../server/db.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const cases: [string, string, string][] = [
-  ["synthetic", path.join(ROOT, "test/fixtures/synthetic.db"), path.join(ROOT, "test/fixtures/handicap-synthetic.json")],
+  [
+    "synthetic",
+    path.join(ROOT, "test/fixtures/synthetic.db"),
+    path.join(ROOT, "test/fixtures/handicap-synthetic.json"),
+  ],
 ];
 
 for (const [name, dbFile, expectedFile] of cases) {
