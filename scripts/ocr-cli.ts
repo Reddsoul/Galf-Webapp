@@ -4,7 +4,6 @@
  */
 import fs from "node:fs";
 import { LLMScorecardOCR } from "../server/ocr-llm.js";
-import { pyJsonResponse } from "../server/pycompat.js";
 
 const file = process.argv[2];
 if (!file) {
@@ -13,4 +12,4 @@ if (!file) {
 }
 const client = new LLMScorecardOCR(process.env.OCR_LLM_URL, process.env.OCR_LLM_MODEL, process.env.OCR_LLM_API_KEY ?? "");
 const out = await client.processImage(fs.readFileSync(file));
-console.log(JSON.stringify(JSON.parse(pyJsonResponse(out)), null, 2));
+console.log(JSON.stringify(out, null, 2));

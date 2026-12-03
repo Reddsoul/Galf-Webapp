@@ -7,7 +7,7 @@ Golf companion web app. TypeScript (Node 24 LTS, 22+ supported), SQLite via bett
 | Path | Purpose |
 |------|---------|
 | `server/` | HTTP server, SQLite access, handicap/stats logic, scan-LLM client |
-| `client/app.ts` | Browser app, built to `templates/static/app.js` |
+| `client/app.ts` | Browser app; server strips types in memory and serves it as `/static/app.js` (no build step) |
 | `templates/` | `index.html` + static assets |
 | `scripts/` | Build scripts, `sync.sh` (deploy to NAS) |
 | `test/` | vitest unit tests |
@@ -32,5 +32,5 @@ Dev: **5003**. Prod (NAS `atabey`): **5002**. The split is deliberate. `scripts/
 
 ## Rules
 
-- Numbers/JSON follow the original semantics on purpose (`server/pycompat.ts`): round-half-even, sorted keys. Do not swap in `Math.round`/`JSON.stringify`.
+- Round stored/displayed numbers with `roundTo` (`server/num.ts`, ties to even), not `Math.round`/`toFixed`: every existing handicap and stat was computed with that rule, and `test/handicap.test.ts` fails if a value shifts.
 - The database schema is unchanged since the pre-TypeScript version; keep upgrades additive.

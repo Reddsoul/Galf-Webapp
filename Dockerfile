@@ -17,6 +17,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/templates ./templates
+# Browser script: served from client/app.ts, types stripped in memory
+COPY --from=build /app/client/app.ts ./client/app.ts
 COPY --from=build /app/MANUAL.md ./
 
 EXPOSE 5003

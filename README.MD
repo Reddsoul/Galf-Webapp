@@ -191,20 +191,20 @@ scripts/sync.sh --apply --restart   # then rebuild on the NAS over ssh (needs GA
 
 ```
 server/    HTTP server, SQLite access, handicap/stats logic, scan-LLM client
-client/    app.ts — the browser app (built to templates/static/app.js)
+client/    app.ts — the browser app (served as /static/app.js, types stripped at request time)
 test/      unit tests (vitest)
 ```
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Build the browser script, run the server from source |
-| `npm run build` | Build `templates/static/app.js` and `dist/` |
+| `npm run build` | Compile the server to `dist/` |
 | `npm run typecheck` | Type-check server and client |
-| `npm test` | Unit tests (Python-compatible rounding/mean/JSON, handicap math) |
+| `npm test` | Unit tests (rounding, handicap math against frozen expected values) |
 
-The client build strips TypeScript types in place, so the shipped `app.js` is the source minus annotations (no bundler, no reformatting). The browser app is a classic script: its functions are globals because the markup calls them from `onclick=` attributes.
+The server strips TypeScript types from `client/app.ts` in memory and serves the result as `/static/app.js` (no build step, no bundler, no reformatting; types become whitespace so line/column positions match the source). Edit `client/app.ts` and reload the page. The browser app is a classic script: its functions are globals because the markup calls them from `onclick=` attributes.
 
-Numbers and JSON follow the original Python semantics on purpose (`server/pycompat.ts`): round-half-even, exact means, `72.0` for float values, sorted keys. Don't replace them with plain `Math.round`/`JSON.stringify` — the unit tests will fail, and handicap values can shift by 0.1.
+Numbers the app stores or shows are rounded with `roundTo` (`server/num.ts`): ties go to the even digit, on the exact binary value. Every existing handicap and stat was computed that way, so don't swap in `Math.round`/`toFixed` — handicap values can shift by 0.1 and `test/handicap.test.ts` will fail.
 
 ---
 

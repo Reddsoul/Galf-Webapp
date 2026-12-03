@@ -6,7 +6,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeTeeColor } from "./pycompat.js";
+import { normalizeTeeColor } from "./num.js";
 
 export type DB = Database.Database;
 

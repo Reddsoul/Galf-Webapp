@@ -6,13 +6,14 @@
  */
 import fs from "node:fs";
 import http from "node:http";
+import { stripTypeScriptTypes } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { ClientError, GolfBackend, SETTINGS_KEYS, truthy } from "./backend.js";
 import type { DB } from "./db.js";
 import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
-import { pyJsonResponse, pyStr } from "./pycompat.js";
+import { asText } from "./num.js";
 import { generateScorecardData } from "./scorecard.js";
 import type { JsonObj } from "./types.js";
 
@@ -44,7 +45,7 @@ class Res {
 }
 
 function json(v: unknown, status = 200): Res {
-  return new Res(status, Buffer.from(pyJsonResponse(v), "utf8"), "application/json");
+  return new Res(status, Buffer.from(JSON.stringify(v), "utf8"), "application/json");
 }
 
 const NOT_FOUND_HTML =
@@ -211,19 +212,52 @@ function sendFile(req: Req, dir: string, name: string, mimetype?: string): Res {
   }
   const ext = path.extname(full).toLowerCase();
   const type = mimetype ?? MIME[ext] ?? "application/octet-stream";
-  const etag = `"${st.mtimeMs / 1000}-${st.size}"`;
-  const lastModified = new Date(Math.floor(st.mtimeMs / 1000) * 1000).toUTCString();
+  return sendBody(req, () => fs.readFileSync(full), st.mtimeMs, st.size, type, path.basename(full));
+}
+
+/** Conditional-GET response (ETag / Last-Modified / 304), shared by files and generated assets. */
+function sendBody(req: Req, read: () => Buffer, mtimeMs: number, size: number, type: string, filename: string): Res {
+  const etag = `"${mtimeMs / 1000}-${size}"`;
+  const lastModified = new Date(Math.floor(mtimeMs / 1000) * 1000).toUTCString();
   const inm = req.headers["if-none-match"];
   const ims = req.headers["if-modified-since"];
   const notModified =
     (inm !== undefined && inm.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) ||
-    (inm === undefined && ims !== undefined && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000);
-  const res = new Res(notModified ? 304 : 200, notModified ? Buffer.alloc(0) : fs.readFileSync(full), type);
-  res.headers["Content-Disposition"] = `inline; filename=${path.basename(full)}`;
+    (inm === undefined && ims !== undefined && Date.parse(ims) >= Math.floor(mtimeMs / 1000) * 1000);
+  const res = new Res(notModified ? 304 : 200, notModified ? Buffer.alloc(0) : read(), type);
+  res.headers["Content-Disposition"] = `inline; filename=${filename}`;
   res.headers["Cache-Control"] = "no-cache";
   res.headers["ETag"] = etag;
   res.headers["Last-Modified"] = lastModified;
   return res;
+}
+
+// ---------------------------------------------------------------------------
+// Client script: client/app.ts served as /static/app.js, types stripped in
+// memory (no build step, no app.js on disk). Types are replaced by
+// whitespace, so line/column positions match the .ts source. Re-stripped
+// only when the source mtime changes.
+// ---------------------------------------------------------------------------
+
+function clientScript(appDir: string) {
+  const src = path.join(appDir, "client", "app.ts");
+  let cache: { mtimeMs: number; body: Buffer } | null = null;
+  const mtimeMs = () => fs.statSync(src).mtimeMs;
+  const get = () => {
+    const m = mtimeMs();
+    if (cache?.mtimeMs !== m) {
+      const js = stripTypeScriptTypes(fs.readFileSync(src, "utf8"), { mode: "strip" });
+      cache = { mtimeMs: m, body: Buffer.from(js, "utf8") };
+    }
+    return cache;
+  };
+  return {
+    mtimeMs,
+    send(req: Req): Res {
+      const { mtimeMs: m, body } = get();
+      return sendBody(req, () => body, m, body.length, MIME[".js"], "app.js");
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -244,8 +278,11 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   const backend = new GolfBackend(db);
   const router = new Router();
 
+  const client = clientScript(appDir);
+  client.mtimeMs(); // fail at startup, not on first request, if client/app.ts is missing
+
   const assetVersion = () =>
-    Math.trunc(Math.max(...["app.js", "app.css"].map((f) => fs.statSync(path.join(staticDir, f)).mtimeMs / 1000)));
+    Math.trunc(Math.max(client.mtimeMs(), fs.statSync(path.join(staticDir, "app.css")).mtimeMs) / 1000);
 
   const ocrReady = () => {
     const p = backend.userPrefs;
@@ -274,6 +311,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
     const body = tpl.replace(/\{\{\s*v\s*\}\}/g, String(assetVersion()));
     return new Res(200, Buffer.from(body, "utf8"), "text/html; charset=utf-8");
   });
+  router.add(["GET"], "/static/app.js", (req) => client.send(req)); // static part beats <path:>
   router.add(["GET"], "/static/<path:filename>", (req, { filename }) => sendFile(req, staticDir, filename));
   for (const p of ["/favicon.ico", "/galf.ico"]) {
     router.add(["GET"], p, (req) => sendFile(req, staticDir, "galf.ico", "image/x-icon"));
@@ -403,7 +441,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
     const unknown = Object.keys(data)
       .filter((k) => !allowed.has(k))
       .sort();
-    if (unknown.length) return json({ ok: false, error: `Unknown pref keys: ${pyStr(unknown)}` }, 400);
+    if (unknown.length) return json({ ok: false, error: `Unknown pref keys: ${unknown.join(", ")}` }, 400);
     Object.assign(backend.userPrefs, data);
     backend.saveUserPrefs();
     return json({ ok: true, prefs: publicPrefs() });
@@ -415,7 +453,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
    */
   router.add(["POST"], "/api/ocr/test", async (req) => {
     const data = req.jsonBody();
-    const str = (v: unknown) => pyStr(truthy(v) ? v : "").trim();
+    const str = (v: unknown) => asText(truthy(v) ? v : "").trim();
     const url = str(data.url);
     const model = str(data.model);
     if (!url || !model) return json({ ok: false, error: "Enter both a Base URL and a model." }, 400);

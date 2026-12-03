@@ -1,12 +1,11 @@
-/** Scorecard export (generate_scorecard_data in Backend.py). */
+/** Scorecard export data. */
 import type { GolfBackend } from "./backend.js";
-import { nv, type PyNum } from "./pycompat.js";
 import type { JsonObj, RoundDict } from "./types.js";
 import { roundHoleLayout, strokesPerHole } from "./whs.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const sum = (a: any[]) => a.reduce((s: number, v: PyNum | null) => s + (v === null ? 0 : nv(v)), 0);
+const sum = (a: any[]) => a.reduce((s: number, v: number | null) => s + (v ?? 0), 0);
 const nonEmpty = (a: unknown) => Array.isArray(a) && a.length > 0;
 
 export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonObj {

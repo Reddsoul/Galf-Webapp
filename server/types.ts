@@ -1,10 +1,8 @@
-import type { PyFloat, PyNum } from "./pycompat.js";
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/** A parsed client JSON object (Python dict from request.get_json()). */
+/** A parsed client JSON object. */
 export type JsonObj = Record<string, any>;
 
-/** _round_to_dict(): every key always present. */
+/** roundToDict(): every key always present. */
 export interface RoundDict {
   id: number;
   course_name: string | null;
@@ -12,7 +10,7 @@ export interface RoundDict {
   date: string | null;
   total_score: number | null;
   par: number | null;
-  tee_rating: PyFloat | null;
+  tee_rating: number | null;
   tee_slope: number | null;
   target_score: number | null;
   holes_played: number | null;
@@ -31,7 +29,7 @@ export interface RoundDict {
 /** Anything the WHS helpers read: a real round or a paired virtual 18. */
 export interface RoundLike {
   total_score?: number | null;
-  tee_rating?: PyNum | null;
+  tee_rating?: number | null;
   tee_slope?: number | null;
   holes_played?: number | null;
   holes_choice?: string | null;
@@ -40,12 +38,12 @@ export interface RoundLike {
   hole_hcp?: number[] | null;
 }
 
-/** _pair_nine_holes() virtual 18-hole entry. */
+/** pairNineHoles() virtual 18-hole entry. */
 export interface PairedRound {
   course_name: string | null;
   tee_color: string | null;
   total_score: number;
-  tee_rating: PyFloat;
+  tee_rating: number;
   tee_slope: number | null;
   holes_played: 18;
   date: string;
@@ -58,12 +56,12 @@ export type Entry18 = RoundDict | PairedRound;
 
 export interface TeeBoxDict {
   color: string;
-  rating: PyFloat | null;
+  rating: number | null;
   slope: number | null;
-  handicap: PyFloat | null;
+  handicap: number | null;
 }
 
-/** _course_to_dict() (+ last_played / rounds_count from get_courses). */
+/** courseToDict() (+ last_played / rounds_count from getCourses). */
 export interface CourseDict {
   name: string;
   club: string;

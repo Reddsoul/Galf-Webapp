@@ -1,9 +1,9 @@
-node_modules/
+node_modules
 dist/
 data/
 .env
 .sync-backups/
 legacy-python/
-# built from client/app.ts (npm run build:client)
-templates/static/app.js
 .DS_Store
+archived-contexts/
+thoughts/

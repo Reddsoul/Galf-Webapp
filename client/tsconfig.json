@@ -1,7 +1,7 @@
 {
   // Browser script (no import/export): functions stay global so the inline
-  // onclick="..." handlers keep working. Type-check only; the build strips
-  // types in place (scripts/build-client.ts) so app.js mirrors app.ts.
+  // onclick="..." handlers keep working. Type-check only; the server strips
+  // types in memory and serves the result as /static/app.js (server/app.ts).
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],

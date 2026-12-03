@@ -1,5 +1,5 @@
-/** WHS helpers (ported 1:1 from the original Python Backend.py; see git history). */
-import { pyRoundFloat, pyRoundInt, nv, type PyNum, PyFloat } from "./pycompat.js";
+/** WHS helpers: course handicap, stroke allocation, adjusted gross score, differentials. */
+import { roundTo } from "./num.js";
 import type { CourseDict, RoundLike } from "./types.js";
 
 /**
@@ -12,24 +12,17 @@ import type { CourseDict, RoundLike } from "./types.js";
 export function courseHandicap(
   index: number | null,
   slope: number | null | undefined,
-  rating: PyNum | null | undefined,
+  rating: number | null | undefined,
   par: number,
   nine = false,
   fullPar: number | null = null,
 ): number | null {
   if (index === null || index === undefined || !slope || rating === null || rating === undefined) return null;
-  const r = nv(rating);
   if (nine) {
-    if (r < 50) return pyRoundInt(((index / 2) * slope) / 113 + (r - par));
-    return pyRoundInt(((index * slope) / 113 + (r - (fullPar || par * 2))) / 2);
+    if (rating < 50) return roundTo(((index / 2) * slope) / 113 + (rating - par));
+    return roundTo(((index * slope) / 113 + (rating - (fullPar || par * 2))) / 2);
   }
-  return pyRoundInt((index * slope) / 113 + (r - par));
-}
-
-/** Python divmod for non-negative ints. */
-function divmod(a: number, b: number): [number, number] {
-  const q = Math.floor(a / b);
-  return [q, a - q * b];
+  return roundTo((index * slope) / 113 + (rating - par));
 }
 
 /**
@@ -46,12 +39,14 @@ export function strokesPerHole(ch: number | null, hcps: number[]): number[] {
   const order = [...Array(n).keys()].sort((a, b) => hcps[a] - hcps[b]);
   const out = new Array(n).fill(0);
   if (ch >= 0) {
-    const [base, extra] = divmod(ch, n);
+    const base = Math.floor(ch / n);
+    const extra = ch % n;
     order.forEach((i, rank) => {
       out[i] = base + (rank < extra ? 1 : 0);
     });
   } else {
-    const [base, extra] = divmod(-ch, n);
+    const base = Math.floor(-ch / n);
+    const extra = -ch % n;
     [...order].reverse().forEach((i, rank) => {
       out[i] = -(base + (rank < extra ? 1 : 0));
     });
@@ -67,9 +62,9 @@ function truthyList<T>(v: T[] | null | undefined): v is T[] {
   return Array.isArray(v) && v.length > 0;
 }
 
-/** Python isinstance(v, (int, float)) and not isinstance(v, bool). */
+/** A recorded hole score (null/blank holes are skipped). */
 export function isNumberScore(v: unknown): v is number {
-  return (typeof v === "number" && Number.isFinite(v)) || v instanceof PyFloat;
+  return typeof v === "number" && Number.isFinite(v);
 }
 
 /**
@@ -125,14 +120,14 @@ export function adjustedGross(r: RoundLike, index: number | null, course: Course
   }
   let excess = 0;
   holes.forEach((i, k) => {
-    excess += Math.max(0, nv(scores[i] as PyNum) - caps[k]);
+    excess += Math.max(0, (scores[i] as number) - caps[k]);
   });
   return total - excess;
 }
 
-/** round((113 * (score - rating)) / slope, 1); null on bad input. */
-export function differential(score: number | null | undefined, rating: PyNum | null | undefined, slope: number | null | undefined): number | null {
+/** 113 x (score - rating) / slope, to one decimal; null on bad input. */
+export function differential(score: number | null | undefined, rating: number | null | undefined, slope: number | null | undefined): number | null {
   if (score === null || score === undefined || rating === null || rating === undefined || slope === null || slope === undefined) return null;
   if (slope === 0) return null;
-  return pyRoundFloat((113 * (score - nv(rating))) / slope, 1);
+  return roundTo((113 * (score - rating)) / slope, 1);
 }

@@ -3,7 +3,7 @@
 data/
 instance/
 thoughts/
-node_modules/
+node_modules
 dist/
 **/.DS_Store
 .vscode/

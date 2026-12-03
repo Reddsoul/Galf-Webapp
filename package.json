@@ -8,10 +8,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "build:client": "node --disable-warning=ExperimentalWarning scripts/build-client.ts",
     "build:server": "tsc -p tsconfig.json",
-    "build": "npm run build:client && npm run build:server",
-    "dev": "npm run build:client && tsx server/main.ts",
+    "build": "npm run build:server",
+    "dev": "tsx server/main.ts",
     "start": "node dist/server/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json",
     "test": "vitest run"

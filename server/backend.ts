@@ -1,25 +1,6 @@
-/**
- * Domain logic, ported 1:1 from the original Python Backend.py (GolfBackend,
- * removed; see git history). Method order and comments follow it.
- */
+/** Domain logic: courses, rounds, handicap, stats, clubs, training. */
 import type { DB } from "./db.js";
-import {
-  F,
-  PyFloat,
-  type PyNum,
-  isPyInt,
-  nv,
-  pyJsonColumn,
-  parseJsonPreservingFloats,
-  pyMean,
-  pyRound,
-  pyRound0,
-  pyRoundFloat,
-  pyStr,
-  fmtFixed,
-  normalizeTeeColor,
-  nowStamp,
-} from "./pycompat.js";
+import { asText, localStamp, mean, normalizeTeeColor, roundTo } from "./num.js";
 import { adjustedGross, courseHandicap, differential } from "./whs.js";
 import { generateScorecardData } from "./scorecard.js";
 import type {
@@ -66,51 +47,39 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
 };
 export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
 
-/** Error the HTTP layer turns into a 400 (Python ValueError/KeyError/TypeError). */
+/** Error the HTTP layer turns into a 400. */
 export class ClientError extends Error {}
 
 // ---------------------------------------------------------------------------
-// Python semantics helpers
+// JSON value helpers
 // ---------------------------------------------------------------------------
 
-/** Python truthiness of a JSON value. */
+/** "Has a value": false for null, false, 0, "", [] and {}. */
 export function truthy(v: unknown): boolean {
   if (v === null || v === undefined || v === false || v === "") return false;
   if (typeof v === "number") return v !== 0;
-  if (v instanceof PyFloat) return v.v !== 0;
   if (Array.isArray(v)) return v.length > 0;
   if (typeof v === "object") return Object.keys(v as object).length > 0;
   return true;
 }
 
-/** dict.get(key, default) — the default applies only when the key is absent. */
+/** o[key], or `def` when the key is absent (a present null stays null). */
 export function get(o: JsonObj, key: string, def: unknown = null): any {
   return Object.prototype.hasOwnProperty.call(o, key) ? o[key] : def;
 }
 
 function isDict(v: unknown): v is JsonObj {
-  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof PyFloat);
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function pyTypeName(v: unknown): string {
-  if (v === null || v === undefined) return "NoneType";
-  if (typeof v === "boolean") return "bool";
-  if (typeof v === "string") return "str";
-  if (v instanceof PyFloat) return "float";
-  if (typeof v === "number") return Number.isInteger(v) ? "int" : "float";
-  if (Array.isArray(v)) return "list";
-  return "dict";
-}
-
-/** Value for a SQLite bind, matching pysqlite's int/float/bool handling. */
+/** Value for a SQLite bind: booleans as 0/1, integers as INTEGER, rejects objects. */
 export function b(v: unknown): string | number | bigint | null {
   if (v === null || v === undefined) return null;
   if (v === true) return 1n;
   if (v === false) return 0n;
-  if (v instanceof PyFloat) return v.v;
   if (typeof v === "number") return Number.isInteger(v) && Number.isSafeInteger(v) ? BigInt(v) : v;
   if (typeof v === "string") return v;
-  throw new Error(`Error binding parameter - probably unsupported type: ${pyTypeName(v)}`);
+  throw new ClientError(`Unsupported value: ${asText(v)}`);
 }
 
 function parseCol(v: unknown): any {
@@ -119,22 +88,23 @@ function parseCol(v: unknown): any {
   return JSON.parse(v);
 }
 
+/** Text for a JSON column; undefined becomes SQL NULL. */
+function jsonCol(v: unknown): string | null {
+  return v === undefined ? null : JSON.stringify(v);
+}
+
 function boolCol(v: unknown): boolean | null {
   return v === null || v === undefined ? null : Boolean(v);
 }
 
-function sortBy<T>(arr: T[], key: (x: T) => string | number, reverse = false): T[] {
-  // Python's sort is stable, and stays stable with reverse=True.
-  return arr
-    .map((x, i) => [x, i] as const)
-    .sort((a, c) => {
-      const ka = key(a[0]);
-      const kc = key(c[0]);
-      if (ka < kc) return reverse ? 1 : -1;
-      if (ka > kc) return reverse ? -1 : 1;
-      return a[1] - c[1];
-    })
-    .map(([x]) => x);
+/** Stable sort by key (equal keys keep their order, also when descending). */
+function sortBy<T>(arr: T[], key: (x: T) => string | number, descending = false): T[] {
+  const dir = descending ? -1 : 1;
+  return [...arr].sort((a, c) => {
+    const ka = key(a);
+    const kc = key(c);
+    return ka < kc ? -dir : ka > kc ? dir : 0;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -149,7 +119,7 @@ export function roundToDict(r: any): RoundDict {
     date: r.date,
     total_score: r.total_score,
     par: r.par,
-    tee_rating: F(r.tee_rating),
+    tee_rating: r.tee_rating,
     tee_slope: r.tee_slope,
     target_score: r.target_score,
     holes_played: r.holes_played,
@@ -232,11 +202,11 @@ export class GolfBackend {
     if (exists) {
       this.db
         .prepare("UPDATE user_prefs SET entry_mode = ?, preferred_tee = ?, settings = ? WHERE user_id = ?")
-        .run(b(entryMode), b(preferredTee), pyJsonColumn(settings), this.userId);
+        .run(b(entryMode), b(preferredTee), jsonCol(settings), this.userId);
     } else {
       this.db
         .prepare("INSERT INTO user_prefs (user_id, entry_mode, preferred_tee, settings) VALUES (?, ?, ?, ?)")
-        .run(this.userId, b(entryMode), b(preferredTee), pyJsonColumn(settings));
+        .run(this.userId, b(entryMode), b(preferredTee), jsonCol(settings));
     }
   }
 
@@ -249,7 +219,7 @@ export class GolfBackend {
     } else {
       this.db
         .prepare("INSERT INTO stats_cache (user_id, valid, version, data) VALUES (?, 0, 0, ?)")
-        .run(this.userId, pyJsonColumn(null));
+        .run(this.userId, jsonCol(null));
     }
   }
 
@@ -263,7 +233,7 @@ export class GolfBackend {
     const teeBoxes: TeeBoxDict[] = [];
     const yardages: Record<string, any[]> = {};
     for (const tb of this.teeBoxesOf(c.id)) {
-      teeBoxes.push({ color: tb.color, rating: F(tb.rating), slope: tb.slope, handicap: F(tb.handicap) });
+      teeBoxes.push({ color: tb.color, rating: tb.rating, slope: tb.slope, handicap: tb.handicap });
       yardages[tb.color] = parseCol(tb.yardages) || [];
     }
     return {
@@ -313,14 +283,10 @@ export class GolfBackend {
    */
   static cleanHoleHcp(raw: unknown, nHoles: number): number[] | null {
     if (!truthy(raw)) return null;
-    let items: unknown[];
-    if (Array.isArray(raw)) items = raw;
-    else if (typeof raw === "string") items = [...raw];
-    else if (isDict(raw)) items = Object.keys(raw);
-    else throw new ClientError(`'${pyTypeName(raw)}' object is not iterable`);
+    if (!Array.isArray(raw)) throw new ClientError(`Hole handicaps must list all ${nHoles} holes`);
     const blank = (v: unknown) => v === null || v === "" || v === 0 || v === false;
-    if (items.every(blank)) return null;
-    if (!Array.isArray(raw) || raw.length !== nHoles) {
+    if (raw.every(blank)) return null;
+    if (raw.length !== nHoles) {
       throw new ClientError(`Hole handicaps must list all ${nHoles} holes`);
     }
     const vals: number[] = [];
@@ -332,8 +298,8 @@ export class GolfBackend {
         if (!Number.isFinite(v)) throw missing;
         iv = Math.trunc(v);
       } else {
-        // int(str): optional sign, digits (underscores between digits), surrounding whitespace
-        const m = /^\s*([+-]?\d+(?:_\d+)*)\s*$/.exec(v);
+        // whole number, optional sign and surrounding whitespace
+        const m = /^\s*([+-]?\d+)\s*$/.exec(v);
         if (!m) throw missing;
         iv = parseInt(m[1].replace(/_/g, ""), 10);
       }
@@ -345,12 +311,12 @@ export class GolfBackend {
   }
 
   private prepareCourseData(cd: JsonObj): void {
-    const name = pyStr(truthy(get(cd, "name")) ? get(cd, "name") : "").trim();
+    const name = asText(truthy(get(cd, "name")) ? get(cd, "name") : "").trim();
     if (!name) throw new ClientError("Course name is required");
     cd.name = name;
-    cd.club = pyStr(truthy(get(cd, "club")) ? get(cd, "club") : "").trim();
+    cd.club = asText(truthy(get(cd, "club")) ? get(cd, "club") : "").trim();
     const pars = get(cd, "pars");
-    if (!Array.isArray(pars) || pars.length < 9 || !pars.every((p) => isPyInt(p) && p >= 3 && p <= 6)) {
+    if (!Array.isArray(pars) || pars.length < 9 || !pars.every((p) => Number.isInteger(p) && p >= 3 && p <= 6)) {
       throw new ClientError("Course pars are required (9+ holes, 3-6 each)");
     }
     cd.hole_hcp = GolfBackend.cleanHoleHcp(get(cd, "hole_hcp"), pars.length);
@@ -358,7 +324,7 @@ export class GolfBackend {
     const yardages = truthy(get(cd, "yardages")) ? get(cd, "yardages") : {};
     if (!Array.isArray(get(cd, "tee_boxes"))) throw new ClientError("Tee boxes are required");
     for (const box of cd.tee_boxes as JsonObj[]) {
-      if (!isDict(box)) throw new Error(`'${pyTypeName(box)}' object has no attribute 'get'`);
+      if (!isDict(box)) throw new ClientError("Each tee box must be an object");
       // Canonical tee color ("red" -> "Red") so color lookups and round
       // matching are case-stable everywhere.
       const raw = truthy(get(box, "color")) ? get(box, "color") : "";
@@ -371,11 +337,10 @@ export class GolfBackend {
       const rating = get(box, "rating");
       if (rating === null || rating === undefined) {
         box.handicap = null;
-      } else if (typeof rating === "number" || typeof rating === "boolean") {
-        // Only ever written to a FLOAT column, so int-vs-float is moot here.
-        box.handicap = pyRoundFloat(Number(rating) - parTotal, 1);
+      } else if (typeof rating === "number") {
+        box.handicap = roundTo(rating - parTotal, 1);
       } else {
-        throw new ClientError(`unsupported operand type(s) for -: '${pyTypeName(rating)}' and 'int'`);
+        throw new ClientError(`Tee box ${box.color}: rating must be a number`);
       }
     }
     cd.yardages = yardages;
@@ -393,10 +358,10 @@ export class GolfBackend {
         courseId,
         b(tb.color),
         // FLOAT columns: SQLite REAL affinity stores ints as reals anyway
-        rating === null || rating === undefined ? null : Number(nv(rating)),
+        rating === null || rating === undefined ? null : Number(rating),
         b(get(tb, "slope")),
-        handicap === null || handicap === undefined ? null : Number(nv(handicap)),
-        pyJsonColumn(isDict(yardagesMap) ? get(yardagesMap, tb.color, []) : []),
+        handicap === null || handicap === undefined ? null : Number(handicap),
+        jsonCol(isDict(yardagesMap) ? get(yardagesMap, tb.color, []) : []),
       );
     }
   }
@@ -413,7 +378,7 @@ export class GolfBackend {
     this.db.transaction(() => {
       const info = this.db
         .prepare("INSERT INTO courses (user_id, club, name, pars, hole_hcp) VALUES (?, ?, ?, ?, ?)")
-        .run(this.userId, cd.club, cd.name, pyJsonColumn(cd.pars), pyJsonColumn(cd.hole_hcp));
+        .run(this.userId, cd.club, cd.name, jsonCol(cd.pars), jsonCol(cd.hole_hcp));
       this.addTeeBoxes(Number(info.lastInsertRowid), cd);
     })();
     this.invalidateStatsCache();
@@ -437,7 +402,7 @@ export class GolfBackend {
       }
       this.db
         .prepare("UPDATE courses SET club = ?, name = ?, pars = ?, hole_hcp = ? WHERE id = ?")
-        .run(cd.club, newName, pyJsonColumn(cd.pars), pyJsonColumn(cd.hole_hcp), c.id);
+        .run(cd.club, newName, jsonCol(cd.pars), jsonCol(cd.hole_hcp), c.id);
       // Replace tee boxes
       this.db.prepare("DELETE FROM tee_boxes WHERE course_id = ?").run(c.id);
       this.addTeeBoxes(c.id, cd);
@@ -478,21 +443,21 @@ export class GolfBackend {
 
   addRound(rd: JsonObj): void {
     const course = this.getCourseByName(get(rd, "course_name"));
-    if (!course) throw new ClientError(`Course not found: ${pyStr(get(rd, "course_name"))}`);
+    if (!course) throw new ClientError(`Course not found: ${asText(get(rd, "course_name"))}`);
     const teeColor = normalizeTeeColor(truthy(get(rd, "tee_color")) ? get(rd, "tee_color") : "");
     const box = course.tee_boxes.find((t) => t.color === teeColor);
-    if (!box) throw new ClientError(`Tee box not found: ${pyStr(get(rd, "tee_color"))}`);
+    if (!box) throw new ClientError(`Tee box not found: ${asText(get(rd, "tee_color"))}`);
     // A NULL rating/slope or non-int score saves fine but 500s every
     // handicap/stats read afterwards, so reject it here.
     if (box.rating === null || !box.slope) throw new ClientError(`Tee box ${teeColor} needs a rating and slope`);
     const total = get(rd, "total_score");
-    if (!isPyInt(total) || !(total >= 9 && total <= 400)) throw new ClientError("Invalid total_score");
+    if (!Number.isInteger(total) || !(total >= 9 && total <= 400)) throw new ClientError("Invalid total_score");
     const holesChoice = get(rd, "holes_choice", "full_18");
     if (!["full_18", "front_9", "back_9"].includes(holesChoice)) {
-      throw new ClientError(`Invalid holes_choice: ${pyStr(holesChoice)}`);
+      throw new ClientError(`Invalid holes_choice: ${asText(holesChoice)}`);
     }
     const holesPlayed = get(rd, "holes_played", 18);
-    if (!isPyInt(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18)) throw new ClientError("Invalid holes_played");
+    if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18)) throw new ClientError("Invalid holes_played");
     const scores = truthy(get(rd, "scores")) ? get(rd, "scores") : [];
     if (!Array.isArray(scores)) throw new ClientError("scores must be a list");
     const pars = course.pars;
@@ -501,17 +466,17 @@ export class GolfBackend {
     if (holesChoice === "front_9") par = sum(pars.slice(0, 9));
     else if (holesChoice === "back_9") par = sum(pars.slice(9));
     else par = sum(pars);
-    if (typeof get(rd, "date") !== "string" || !rd.date.trim()) rd.date = nowStamp(true);
+    if (typeof get(rd, "date") !== "string" || !rd.date.trim()) rd.date = localStamp(true);
     const nine = holesChoice === "front_9" || holesChoice === "back_9";
     // Course handicap (rating - 18-hole par) is an 18-hole quantity; halve it
     // for 9-hole targets
-    let hcp: PyNum = box.handicap && box.handicap.v !== 0 ? box.handicap : 0;
-    if (nine) hcp = F(nv(hcp) / 2);
+    let hcp = box.handicap || 0;
+    if (nine) hcp /= 2;
     // Course handicap from the index as it stands before this round; drives
     // stroke dots / net score on the scorecard. Null until established.
     const index = this.calculateHandicapIndex();
     let ch: number | null = null;
-    if (index !== null) ch = courseHandicap(nv(index), box.slope, box.rating, par, nine, sum(pars));
+    if (index !== null) ch = courseHandicap(index, box.slope, box.rating, par, nine, sum(pars));
     const isSerious = truthy(get(rd, "is_serious", false));
     const isSim = truthy(get(rd, "is_sim", false));
     const notes = get(rd, "notes", "");
@@ -529,19 +494,19 @@ export class GolfBackend {
         b(rd.date),
         b(total),
         b(par),
-        box.rating.v,
+        box.rating,
         b(box.slope),
-        b(par + pyRound0(hcp)),
+        b(par + roundTo(hcp)),
         b(holesPlayed),
         b(holesChoice),
         b(get(rd, "round_type", "solo")),
         b(isSerious),
         b(isSim),
         b(truthy(notes) ? notes : ""),
-        pyJsonColumn(scores),
-        pyJsonColumn(get(rd, "detailed_stats", [])),
-        pyJsonColumn([...pars]),
-        pyJsonColumn(course.hole_hcp),
+        jsonCol(scores),
+        jsonCol(get(rd, "detailed_stats", [])),
+        jsonCol([...pars]),
+        jsonCol(course.hole_hcp),
         b(ch),
       );
     this.invalidateStatsCache();
@@ -590,15 +555,15 @@ export class GolfBackend {
         const bk = backs[i];
         // If individual rating < 50 it's already a 9-hole rating (sum both
         // halves). If >= 50 it's the full 18-hole rating stored per half.
-        const r = f.tee_rating!.v;
-        const combined = r < 50 ? r + bk.tee_rating!.v : r;
+        const r = f.tee_rating!;
+        const combined = r < 50 ? r + bk.tee_rating! : r;
         const fd = f.date || "";
         const bd = bk.date || "";
         paired.push({
           course_name: key[0],
           tee_color: key[1],
           total_score: f.total_score! + bk.total_score!,
-          tee_rating: F(combined),
+          tee_rating: combined,
           tee_slope: f.tee_slope,
           holes_played: 18,
           date: fd >= bd ? fd : bd,
@@ -619,7 +584,7 @@ export class GolfBackend {
         (r.holes_played === 9 || r.holes_played === 18) &&
         r.tee_rating !== null &&
         !!r.tee_slope &&
-        isPyInt(r.total_score),
+        Number.isInteger(r.total_score),
     );
   }
 
@@ -666,14 +631,14 @@ export class GolfBackend {
     return series;
   }
 
-  calculateHandicapIndex(rounds?: RoundDict[]): PyFloat | null {
+  calculateHandicapIndex(rounds?: RoundDict[]): number | null {
     const all = rounds ?? this.getRounds();
     // WHS: last 20 differentials (a paired 9+9 counts as one)
     const diffs = this.differentialSeries(all)
       .slice(-20)
       .map((x) => x.diff);
     if (diffs.length < 3) return null;
-    return F(this.applyHandicapTable(diffs.sort((a, c) => a - c)));
+    return this.applyHandicapTable(diffs.sort((a, c) => a - c));
   }
 
   /** What's missing before an index exists, for the home/stats hero. */
@@ -686,8 +651,8 @@ export class GolfBackend {
     const simsExcluded =
       !truthy(this.userPrefs.sim_in_handicap) &&
       all.some((r) => r.is_sim && r.is_serious && r.round_type === "solo");
-    let provisional: PyFloat | null = null;
-    if (n >= 1 && n <= 2) provisional = F(pyRoundFloat(Math.min(...series.map((x) => x.diff)) - 2.0, 1));
+    let provisional: number | null = null;
+    if (n >= 1 && n <= 2) provisional = roundTo(Math.min(...series.map((x) => x.diff)) - 2.0, 1);
     return {
       eligible: n,
       needed: Math.max(0, 3 - n),
@@ -699,21 +664,21 @@ export class GolfBackend {
 
   private applyHandicapTable(sorted: number[]): number {
     const n = sorted.length;
-    const mean = (k: number) => nv(pyMean(sorted.slice(0, k).map((x) => F(x))));
+    const lowest = (k: number) => mean(sorted.slice(0, k));
     let idx: number;
     if (n === 3) idx = sorted[0] - 2.0;
     else if (n === 4) idx = sorted[0] - 1.0;
     else if (n === 5) idx = sorted[0];
-    else if (n === 6) idx = mean(2) - 1.0;
-    else if (n <= 8) idx = mean(2);
-    else if (n <= 11) idx = mean(3);
-    else if (n <= 14) idx = mean(4);
-    else if (n <= 16) idx = mean(5);
-    else if (n <= 18) idx = mean(6);
-    else if (n === 19) idx = mean(7);
-    else idx = mean(8);
+    else if (n === 6) idx = lowest(2) - 1.0;
+    else if (n <= 8) idx = lowest(2);
+    else if (n <= 11) idx = lowest(3);
+    else if (n <= 14) idx = lowest(4);
+    else if (n <= 16) idx = lowest(5);
+    else if (n <= 18) idx = lowest(6);
+    else if (n === 19) idx = lowest(7);
+    else idx = lowest(8);
     // WHS (2020+): no 0.96 "bonus for excellence" multiplier
-    return pyRoundFloat(idx, 1);
+    return roundTo(idx, 1);
   }
 
   // --- aggregates ---
@@ -764,10 +729,10 @@ export class GolfBackend {
       const r = x.entry;
       const label =
         "_paired" in r
-          ? `${pyStr(r.course_name)} (F9 ${r._front.total_score} + B9 ${r._back.total_score})`
+          ? `${r.course_name} (F9 ${r._front.total_score} + B9 ${r._back.total_score})`
           : r.course_name;
       return {
-        diff: F(x.diff),
+        diff: x.diff,
         course: label,
         score: r.total_score,
         ags: x.ags,
@@ -775,7 +740,7 @@ export class GolfBackend {
         date: r.date || "N/A",
       };
     });
-    return sortBy(out, (x) => x.diff.v);
+    return sortBy(out, (x) => x.diff);
   }
 
   // --- clubs ---
@@ -788,7 +753,7 @@ export class GolfBackend {
     if (existing) return false;
     this.db
       .prepare("INSERT INTO clubs (user_id, name, distance, notes, partials, in_bag) VALUES (?, ?, ?, ?, ?, 1)")
-      .run(this.userId, cd.name, b(get(cd, "distance")), b(get(cd, "notes", "")), pyJsonColumn(get(cd, "partials")));
+      .run(this.userId, cd.name, b(get(cd, "distance")), b(get(cd, "notes", "")), jsonCol(get(cd, "partials")));
     return true;
   }
 
@@ -800,7 +765,7 @@ export class GolfBackend {
     if (!("name" in cd)) throw new Error("'name'");
     this.db
       .prepare("UPDATE clubs SET name = ?, distance = ?, notes = ?, partials = ? WHERE id = ?")
-      .run(b(cd.name), b(get(cd, "distance")), b(get(cd, "notes", "")), pyJsonColumn(get(cd, "partials")), club.id);
+      .run(b(cd.name), b(get(cd, "distance")), b(get(cd, "notes", "")), jsonCol(get(cd, "partials")), club.id);
     if ("in_bag" in cd) this.db.prepare("UPDATE clubs SET in_bag = ? WHERE id = ?").run(b(truthy(cd.in_bag)), club.id);
     return true;
   }
@@ -812,8 +777,8 @@ export class GolfBackend {
     if (!club) return false;
     const cur = parseCol(club.partials);
     const partials: JsonObj = truthy(cur) ? { ...cur } : {};
-    partials[pyStr(swing)] = newDist;
-    this.db.prepare("UPDATE clubs SET partials = ? WHERE id = ?").run(pyJsonColumn(partials), club.id);
+    partials[asText(swing)] = newDist;
+    this.db.prepare("UPDATE clubs SET partials = ? WHERE id = ?").run(jsonCol(partials), club.id);
     return true;
   }
 
@@ -836,15 +801,15 @@ export class GolfBackend {
     const rs = rounds ?? this.getRounds();
     const c = this.roundSummaryCounts(rs);
     // Avg scores: include sim rounds, derive 9h datapoints from 18h rounds
-    const all18: PyNum[] = [];
-    const all9: PyNum[] = [];
+    const all18: number[] = [];
+    const all9: number[] = [];
     for (const r of rs) {
       const score = r.total_score;
       if (score === null || r.round_type !== "solo") continue;
       if (r.is_serious || r.is_sim) {
         if (r.holes_played === 18) {
           all18.push(score);
-          all9.push(F(score / 2));
+          all9.push(score / 2);
         } else if (r.holes_played === 9) {
           all9.push(score);
         }
@@ -859,8 +824,8 @@ export class GolfBackend {
       scramble_rounds: c.scramble,
       rounds_18: c.holes_18,
       rounds_9: c.holes_9,
-      avg_score_18: all18.length ? pyRound(pyMean(all18), 1) : null,
-      avg_score_9: all9.length ? pyRound(pyMean(all9), 1) : null,
+      avg_score_18: all18.length ? roundTo(mean(all18), 1) : null,
+      avg_score_9: all9.length ? roundTo(mean(all9), 1) : null,
       handicap_eligible_18: c.hc_18,
       handicap_eligible_9: c.hc_9,
       total_holes_played: c.hc_holes,
@@ -871,14 +836,14 @@ export class GolfBackend {
   getAdvancedStatistics(): JsonObj {
     const cacheRow = this.db.prepare("SELECT * FROM stats_cache WHERE user_id = ?").get(this.userId) as any;
     if (cacheRow && cacheRow.valid && cacheRow.version === STATS_CACHE_VERSION && cacheRow.data) {
-      const data = typeof cacheRow.data === "string" ? parseJsonPreservingFloats(cacheRow.data) : cacheRow.data;
+      const data = typeof cacheRow.data === "string" ? JSON.parse(cacheRow.data) : cacheRow.data;
       if (truthy(data)) return data as JsonObj;
     }
 
     const stats = {
       gir: { par3: [] as number[], par4: [] as number[], par5: [] as number[], overall: [] as number[] },
-      putts: { par3: [] as PyNum[], par4: [] as PyNum[], par5: [] as PyNum[], overall: [] as PyNum[] },
-      strokes_to_green: { par3: [] as PyNum[], par4: [] as PyNum[], par5: [] as PyNum[] },
+      putts: { par3: [] as number[], par4: [] as number[], par5: [] as number[], overall: [] as number[] },
+      strokes_to_green: { par3: [] as number[], par4: [] as number[], par5: [] as number[] },
       three_putt_count: 0,
       two_putt_count: 0,
       one_putt_count: 0,
@@ -956,8 +921,7 @@ export class GolfBackend {
     const sco = stats.scramble_opportunities;
     const dr = stats.detailed_rounds;
     const hws = stats.holes_with_stg;
-    const rate = (n: number, d: number) => (d > 0 ? F(pyRoundFloat((n / d) * 100, 1)) : null);
-    // Key order matters: it is the stored JSON column text.
+    const rate = (n: number, d: number) => (d > 0 ? roundTo((n / d) * 100, 1) : null);
     const result: JsonObj = {
       gir_overall: calcPercentage(stats.gir.overall),
       gir_par3: calcPercentage(stats.gir.par3),
@@ -985,17 +949,17 @@ export class GolfBackend {
       penalties_water: stats.penalties.water,
       penalties_ob: stats.penalties.ob,
       penalties_unplayable: stats.penalties.unplayable,
-      penalties_per_round: dr > 0 ? F(pyRoundFloat(stats.penalties.total / dr, 2)) : null,
+      penalties_per_round: dr > 0 ? roundTo(stats.penalties.total / dr, 2) : null,
     };
 
     if (cacheRow) {
       this.db
         .prepare("UPDATE stats_cache SET valid = 1, version = ?, data = ? WHERE user_id = ?")
-        .run(STATS_CACHE_VERSION, pyJsonColumn(result), this.userId);
+        .run(STATS_CACHE_VERSION, jsonCol(result), this.userId);
     } else {
       this.db
         .prepare("INSERT INTO stats_cache (user_id, valid, version, data) VALUES (?, 1, ?, ?)")
-        .run(this.userId, STATS_CACHE_VERSION, pyJsonColumn(result));
+        .run(this.userId, STATS_CACHE_VERSION, jsonCol(result));
     }
     return result;
   }
@@ -1006,21 +970,21 @@ export class GolfBackend {
     if (!truthy(clubUsage)) {
       return { ranked_clubs: [], rarely_used: [], never_used: [], category_breakdown: {}, total_shots: 0 };
     }
-    const totalShots = Object.values(clubUsage).reduce((a, c) => a + nv(c), 0);
-    const ranked = sortBy(Object.entries(clubUsage), ([, n]) => nv(n), true);
+    const totalShots = Object.values(clubUsage).reduce((a, c) => a + c, 0);
+    const ranked = sortBy(Object.entries(clubUsage), ([, n]) => n, true);
     const rankedClubs = ranked.map(([name, count]) => ({
       name,
       count,
-      percentage: F(pyRoundFloat((nv(count) / totalShots) * 100, 1)),
+      percentage: roundTo((count / totalShots) * 100, 1),
     }));
-    const rarelyUsed = rankedClubs.filter((c) => c.percentage.v < 3);
+    const rarelyUsed = rankedClubs.filter((c) => c.percentage < 3);
     const bagClubs = this.getClubsSortedByDistance().map((c) => c.name);
     const usedClubs = new Set(Object.keys(clubUsage));
     const neverUsed = bagClubs.filter((c) => !usedClubs.has(c));
     const categoryBreakdown: Record<string, number> = {};
     for (const [club, count] of Object.entries(clubUsage)) {
       const cat = CLUB_CATEGORIES[club] ?? "other";
-      categoryBreakdown[cat] = (categoryBreakdown[cat] ?? 0) + nv(count);
+      categoryBreakdown[cat] = (categoryBreakdown[cat] ?? 0) + count;
     }
     return {
       ranked_clubs: rankedClubs,
@@ -1034,55 +998,55 @@ export class GolfBackend {
   getStrokeLeakAnalysis(): JsonObj[] {
     const adv = this.getAdvancedStatistics();
     const insights: JsonObj[] = [];
-    const val = (k: string): PyNum | null => get(adv, k);
+    const val = (k: string): number | null => get(adv, k);
     const stg4 = val("avg_strokes_to_green_par4");
     if (stg4 !== null && stg4 !== undefined) {
-      const excess = nv(stg4) - 2;
+      const excess = stg4 - 2;
       if (excess > 1) {
         insights.push({
           area: "approach",
           severity: excess > 2 ? "high" : "medium",
-          message: `On Par 4s, you're averaging ${fmtFixed(stg4, 1)} strokes to reach the green (target: 2)`,
+          message: `On Par 4s, you're averaging ${stg4.toFixed(1)} strokes to reach the green (target: 2)`,
           stat: stg4,
         });
       }
     }
     const stg3 = val("avg_strokes_to_green_par3");
     if (stg3 !== null && stg3 !== undefined) {
-      const excess = nv(stg3) - 1;
+      const excess = stg3 - 1;
       if (excess > 0.5) {
         insights.push({
           area: "tee_shots_par3",
           severity: excess > 1 ? "high" : "medium",
-          message: `On Par 3s, you're averaging ${fmtFixed(stg3, 1)} strokes to reach the green (target: 1)`,
+          message: `On Par 3s, you're averaging ${stg3.toFixed(1)} strokes to reach the green (target: 1)`,
           stat: stg3,
         });
       }
     }
     const tpr = val("three_putt_rate");
-    if (tpr !== null && tpr !== undefined && nv(tpr) > 10) {
+    if (tpr !== null && tpr !== undefined && tpr > 10) {
       insights.push({
         area: "putting",
-        severity: nv(tpr) > 20 ? "high" : "medium",
-        message: `3-putt rate is ${fmtFixed(tpr, 1)}% (${pyStr(get(adv, "total_holes_with_putts", 0))} holes tracked)`,
+        severity: tpr > 20 ? "high" : "medium",
+        message: `3-putt rate is ${tpr.toFixed(1)}% (${get(adv, "total_holes_with_putts", 0)} holes tracked)`,
         stat: tpr,
       });
     }
     const avgPutts = val("avg_putts_overall");
-    if (avgPutts !== null && avgPutts !== undefined && nv(avgPutts) > 2.1) {
+    if (avgPutts !== null && avgPutts !== undefined && avgPutts > 2.1) {
       insights.push({
         area: "putting_avg",
         severity: "medium",
-        message: `Averaging ${fmtFixed(avgPutts, 2)} putts per hole (tour avg: ~1.8)`,
+        message: `Averaging ${avgPutts.toFixed(2)} putts per hole (tour avg: ~1.8)`,
         stat: avgPutts,
       });
     }
     const gir = val("gir_overall");
-    if (gir !== null && gir !== undefined && nv(gir) < 30) {
+    if (gir !== null && gir !== undefined && gir < 30) {
       insights.push({
         area: "gir",
-        severity: nv(gir) < 20 ? "high" : "medium",
-        message: `GIR is ${fmtFixed(gir, 1)}% (amateur target: 30-40%)`,
+        severity: gir < 20 ? "high" : "medium",
+        message: `GIR is ${gir.toFixed(1)}% (amateur target: 30-40%)`,
         stat: gir,
       });
     }
@@ -1140,8 +1104,8 @@ export class GolfBackend {
 
   addTrainingSession(data: JsonObj): JsonObj {
     const drills = get(data, "drills", []);
-    // Validate the partial updates up front: Python raised (500) part-way
-    // through; reject before writing anything instead of half-saving.
+    // Validate the partial updates up front: reject before writing anything
+    // instead of half-saving.
     const updates: [unknown, unknown, unknown][] = [];
     for (const drill of (drills ?? []) as JsonObj[]) {
       if (get(drill, "resultType") === "wedge_matrix") {
@@ -1157,8 +1121,8 @@ export class GolfBackend {
         .prepare("INSERT INTO training_sessions (user_id, date, drills, notes, duration_minutes) VALUES (?, ?, ?, ?, ?)")
         .run(
           this.userId,
-          b(get(data, "date", nowStamp(false))),
-          pyJsonColumn(drills),
+          b(get(data, "date", localStamp(false))),
+          jsonCol(drills),
           b(get(data, "notes", "")),
           b(get(data, "duration_minutes")),
         );
@@ -1177,14 +1141,12 @@ export class GolfBackend {
   }
 }
 
-function calcPercentage(values: number[]): PyFloat | null {
-  if (!values.length) return null;
-  return F(pyRoundFloat((values.reduce((a, c) => a + c, 0) / values.length) * 100, 1));
+function calcPercentage(values: number[]): number | null {
+  return values.length ? roundTo(mean(values) * 100, 1) : null;
 }
 
-function calcAverage(values: PyNum[]): PyNum | null {
-  if (!values.length) return null;
-  return pyRound(pyMean(values), 2);
+function calcAverage(values: number[]): number | null {
+  return values.length ? roundTo(mean(values), 2) : null;
 }
 
 // Iron names in descending order used for adaptive drill ordering

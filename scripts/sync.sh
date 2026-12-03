@@ -34,7 +34,7 @@ LEGACY_PY=(Backend.py app.py models.py ocr_llm.py scorecard_ocr.py requirements.
 PROTECT_PATTERNS=(
   'data/' 'instance/' 'uploads/' '*.db' '*.db-*' '*.sqlite' '*.sqlite3' '*.sqlite-*'
   '*.bak' '*.bak-*' '.env' '.env.*' '.git' '.claude' '.sync-backups/' 'legacy-python/'
-  'node_modules/' 'dist/' '.DS_Store' 'static/app.js'
+  'node_modules' 'dist/' '.DS_Store' 'static/app.js'
 )
 
 APPLY=0; RESTART=0; ALLOW_DIRTY=0; DEST="$PROD_DEST"; CUSTOM_DEST=0

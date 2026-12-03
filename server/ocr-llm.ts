@@ -25,7 +25,7 @@
  * the endpoint is unreachable or returns unusable output.
  */
 import sharp from "sharp";
-import { F, PyFloat, capitalize, pyStr } from "./pycompat.js";
+import { asText, capitalize } from "./num.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -169,7 +169,7 @@ export class LLMScorecardOCR {
       text = this.nativeOllama ? body.message.content : body.choices[0].message.content;
       if (text === undefined) throw new Error("missing");
     } catch {
-      throw new LLMError(`Unexpected LLM response shape: ${pyStr(body).slice(0, 300)}`);
+      throw new LLMError(`Unexpected LLM response shape: ${asText(body).slice(0, 300)}`);
     }
     if (!text) {
       // Reasoning models can burn max_tokens before writing the answer.
@@ -279,19 +279,19 @@ export class LLMScorecardOCR {
   /** Force the model output into the schema the frontend expects. */
   static coerce(raw: any): Record<string, unknown> {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
-    const pyInt = (v: unknown, lo: number, hi: number): number | null => {
-      const n = toPyInt(v);
+    const intIn = (v: unknown, lo: number, hi: number): number | null => {
+      const n = toInt(v);
       return n !== null && n >= lo && n <= hi ? n : null;
     };
-    const pyFloat = (v: unknown, lo: number, hi: number): PyFloat | null => {
-      const f = toPyFloat(v);
-      return f !== null && f >= lo && f <= hi ? F(f) : null;
+    const numIn = (v: unknown, lo: number, hi: number): number | null => {
+      const f = toNumber(v);
+      return f !== null && f >= lo && f <= hi ? f : null;
     };
     // Keep hole positions: an unreadable hole stays null instead of being
     // dropped (dropping shifts every later hole by one).
     const positional = (vals: unknown, lo: number, hi: number): (number | null)[] => {
       const arr = iterable(vals);
-      const out = arr.map((v) => pyInt(v, lo, hi)).slice(0, 18);
+      const out = arr.map((v) => intIn(v, lo, hi)).slice(0, 18);
       while (out.length && out[out.length - 1] === null) out.pop();
       return out;
     };
@@ -305,24 +305,24 @@ export class LLMScorecardOCR {
     for (const t of iterable(raw.tee_boxes)) {
       if (!t || typeof t !== "object" || Array.isArray(t)) continue;
       const tb = t as Record<string, unknown>;
-      const label = pyStr(tb.label || "").trim();
-      let color: string | null = capitalize(pyStr(tb.color || "").trim()) || null;
+      const label = asText(tb.label || "").trim();
+      let color: string | null = capitalize(asText(tb.color || "").trim()) || null;
       if (!COLORS.includes(color as string)) color = null;
       const yardages = positional(tb.yardages, 50, 750);
       if (!label && !color) continue;
       teeBoxes.push({
         label: label || color,
         color,
-        rating: pyFloat(tb.rating, 55.0, 82.0),
-        slope: pyInt(tb.slope, 55, 155),
+        rating: numIn(tb.rating, 55.0, 82.0),
+        slope: intIn(tb.slope, 55, 155),
         yardages,
       });
     }
 
     const nine = Boolean(raw.nine_hole_card) || (pars.length > 0 && pars.length <= 9);
     return {
-      course_name: raw.course_name ? pyStr(raw.course_name).trim() : null,
-      club_name: raw.club_name ? pyStr(raw.club_name).trim() : null,
+      course_name: raw.course_name ? asText(raw.course_name).trim() : null,
+      club_name: raw.club_name ? asText(raw.club_name).trim() : null,
       nine_hole_card: nine,
       tee_boxes: teeBoxes,
       pars,
@@ -331,35 +331,23 @@ export class LLMScorecardOCR {
   }
 }
 
-/** Python iteration over a falsy-or-list value (`for v in (vals or [])`). */
+/** The model's list, or [] for anything that isn't one. */
 function iterable(v: unknown): unknown[] {
-  if (!v) return [];
-  if (Array.isArray(v)) return v;
-  if (typeof v === "string") return [...v];
-  if (typeof v === "object") return Object.keys(v as object);
-  return [];
+  return Array.isArray(v) ? v : [];
 }
 
-/** Python int(v) for JSON values; null where int() would raise. */
-function toPyInt(v: unknown): number | null {
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "number") return Number.isFinite(v) ? Math.trunc(v) : null;
-  if (typeof v === "string") {
-    const m = /^\s*([+-]?\d+(?:_\d+)*)\s*$/.exec(v);
-    return m ? parseInt(m[1].replace(/_/g, ""), 10) : null;
-  }
-  return null;
+/** Whole number from a JSON number or numeric string (decimals truncated); null otherwise. */
+function toInt(v: unknown): number | null {
+  const n = toNumber(v);
+  return n === null ? null : Math.trunc(n);
 }
 
-/** Python float(v) for JSON values; null where float() would raise. */
-function toPyFloat(v: unknown): number | null {
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "number") return v;
-  if (typeof v === "string") {
-    const s = v.trim().replace(/_/g, "");
-    if (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return parseFloat(s);
-    if (/^[+-]?(inf|infinity|nan)$/i.test(s)) return s.toLowerCase().includes("nan") ? NaN : s.startsWith("-") ? -Infinity : Infinity;
-    return null;
+/** Finite number from a JSON number or numeric string; null otherwise. */
+function toNumber(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v.trim());
+    return Number.isFinite(n) ? n : null;
   }
   return null;
 }
