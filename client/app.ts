@@ -3147,6 +3147,19 @@ function showFinishOrExtend() {
   el.querySelector("#dlg-cancel").addEventListener("click", () => el.remove());
 }
 
+// @pure-begin handicap
+// Round half to even on the exact binary value, same rule as roundTo in
+// server/num.ts (every stored handicap was computed with it). Keep in sync.
+function roundTo(x: number, digits = 0): number {
+  if (!Number.isFinite(x) || Math.abs(x) >= 1e21) return x;
+  const [whole, frac] = Math.abs(x).toFixed(100).split(".");
+  const rest = frac.slice(digits);
+  let n = BigInt(whole + frac.slice(0, digits));
+  const tie = /^50*$/.test(rest);
+  if (rest[0] > "5" || (rest[0] === "5" && (!tie || n % 2n === 1n))) n += 1n;
+  const v = Number(`${n}e-${digits}`);
+  return x < 0 && v !== 0 ? -v : v;
+}
 /* WHS stroke allocation, mirrored from server/whs.ts (courseHandicap /
    strokesPerHole) so live entry can show "HCP 7 •" without a request. */
 function courseHandicapJs(index, tee, par, nine, fullPar) {
@@ -3154,10 +3167,8 @@ function courseHandicapJs(index, tee, par, nine, fullPar) {
   const r = tee.rating,
     sl = tee.slope;
   if (nine)
-    return r < 50
-      ? Math.round(((index / 2) * sl) / 113 + (r - par))
-      : Math.round(((index * sl) / 113 + (r - fullPar)) / 2);
-  return Math.round((index * sl) / 113 + (r - par));
+    return r < 50 ? roundTo(((index / 2) * sl) / 113 + (r - par)) : roundTo(((index * sl) / 113 + (r - fullPar)) / 2);
+  return roundTo((index * sl) / 113 + (r - par));
 }
 function strokesPerHoleJs(ch, hcps) {
   const n = hcps.length,
@@ -3172,6 +3183,7 @@ function strokesPerHoleJs(ch, hcps) {
   });
   return out;
 }
+// @pure-end handicap
 // Strokes received per hole of the round being entered, keyed by course hole index.
 function _liveStrokes() {
   const c = S.logCourse,
