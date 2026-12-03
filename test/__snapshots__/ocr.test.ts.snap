@@ -1,0 +1,97 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`LLMScorecardOCR.coerce > forces messy model output into the schema 1`] = `
+{
+  "club_name": null,
+  "course_name": null,
+  "handicaps": [
+    1,
+    1,
+    null,
+    2,
+  ],
+  "nine_hole_card": false,
+  "pars": [
+    4,
+    null,
+    3,
+    null,
+    null,
+    5,
+    4,
+    3,
+    4,
+    5,
+  ],
+  "tee_boxes": [
+    {
+      "color": "Red",
+      "label": "Red",
+      "rating": 68.5,
+      "slope": 118,
+      "yardages": [],
+    },
+  ],
+}
+`;
+
+exports[`LLMScorecardOCR.coerce > normalises a clean card 1`] = `
+{
+  "club_name": "PV",
+  "course_name": "Pine Valley",
+  "handicaps": [
+    7,
+    15,
+    17,
+    1,
+    9,
+    5,
+    13,
+    11,
+    3,
+    8,
+    16,
+    18,
+    2,
+    10,
+    6,
+    14,
+    12,
+    4,
+  ],
+  "nine_hole_card": false,
+  "pars": [
+    4,
+    4,
+    3,
+    5,
+    4,
+    4,
+    3,
+    4,
+    5,
+    4,
+    4,
+    3,
+    5,
+    4,
+    4,
+    3,
+    4,
+    5,
+  ],
+  "tee_boxes": [
+    {
+      "color": "Blue",
+      "label": "Blue",
+      "rating": 72.4,
+      "slope": 130,
+      "yardages": [
+        400,
+        410,
+        180,
+      ],
+    },
+  ],
+}
+`;

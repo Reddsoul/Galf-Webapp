@@ -1,0 +1,158 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`fresh database > creates the full schema at the current version, byte-for-byte stable 1`] = `
+[
+  {
+    "name": "ix_clubs_user_id",
+    "sql": "CREATE INDEX ix_clubs_user_id ON clubs (user_id)",
+    "type": "index",
+  },
+  {
+    "name": "ix_courses_user_id",
+    "sql": "CREATE INDEX ix_courses_user_id ON courses (user_id)",
+    "type": "index",
+  },
+  {
+    "name": "ix_rounds_user_id",
+    "sql": "CREATE INDEX ix_rounds_user_id ON rounds (user_id)",
+    "type": "index",
+  },
+  {
+    "name": "ix_tee_boxes_course_id",
+    "sql": "CREATE INDEX ix_tee_boxes_course_id ON tee_boxes (course_id)",
+    "type": "index",
+  },
+  {
+    "name": "ix_training_user_id",
+    "sql": "CREATE INDEX ix_training_user_id ON training_sessions (user_id)",
+    "type": "index",
+  },
+  {
+    "name": "ux_courses_user_name",
+    "sql": "CREATE UNIQUE INDEX ux_courses_user_name ON courses (user_id, name)",
+    "type": "index",
+  },
+  {
+    "name": "clubs",
+    "sql": "CREATE TABLE clubs (
+	id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	name VARCHAR(100) NOT NULL, 
+	distance INTEGER, 
+	notes TEXT, 
+	partials JSON, 
+	in_bag BOOLEAN, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "courses",
+    "sql": "CREATE TABLE courses (
+	id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	club VARCHAR(255), 
+	name VARCHAR(255) NOT NULL, 
+	pars JSON, 
+	hole_hcp JSON, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "rounds",
+    "sql": "CREATE TABLE rounds (
+	id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	course_name VARCHAR(255), 
+	tee_color VARCHAR(50), 
+	date VARCHAR(50), 
+	total_score INTEGER, 
+	par INTEGER, 
+	tee_rating FLOAT, 
+	tee_slope INTEGER, 
+	target_score INTEGER, 
+	holes_played INTEGER, 
+	holes_choice VARCHAR(50), 
+	round_type VARCHAR(50), 
+	is_serious BOOLEAN, 
+	is_sim BOOLEAN, 
+	notes TEXT, 
+	scores JSON, 
+	detailed_stats JSON, 
+	pars JSON, 
+	hole_hcp JSON, 
+	course_handicap INTEGER, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "stats_cache",
+    "sql": "CREATE TABLE stats_cache (
+	user_id INTEGER NOT NULL, 
+	valid BOOLEAN, 
+	version INTEGER, 
+	data JSON, 
+	PRIMARY KEY (user_id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "tee_boxes",
+    "sql": "CREATE TABLE tee_boxes (
+	id INTEGER NOT NULL, 
+	course_id INTEGER NOT NULL, 
+	color VARCHAR(50) NOT NULL, 
+	rating FLOAT, 
+	slope INTEGER, 
+	handicap FLOAT, 
+	yardages JSON, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(course_id) REFERENCES courses (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "training_sessions",
+    "sql": "CREATE TABLE training_sessions (
+	id INTEGER NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	date VARCHAR(50), 
+	drills JSON, 
+	notes TEXT, 
+	duration_minutes INTEGER, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "user_prefs",
+    "sql": "CREATE TABLE user_prefs (
+	user_id INTEGER NOT NULL, 
+	entry_mode VARCHAR(50), 
+	preferred_tee VARCHAR(50), 
+	settings JSON, 
+	PRIMARY KEY (user_id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+)",
+    "type": "table",
+  },
+  {
+    "name": "users",
+    "sql": "CREATE TABLE users (
+	id INTEGER NOT NULL, 
+	email VARCHAR(255) NOT NULL, 
+	password_hash VARCHAR(255) NOT NULL, 
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP, 
+	PRIMARY KEY (id)
+)",
+    "type": "table",
+  },
+]
+`;
