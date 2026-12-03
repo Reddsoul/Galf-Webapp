@@ -3,9 +3,10 @@
  *
  * Env: PORT (5003), DATA_PATH (<app>/data), APP_NAME (Galf).
  */
+
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import fs from "node:fs";
 import { createApp, localIp } from "./app.js";
 import { openDatabase } from "./db.js";
 

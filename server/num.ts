@@ -1,3 +1,5 @@
+import type { JsonObj } from "./types.js";
+
 /**
  * Number and text helpers shared by the server.
  *
@@ -16,13 +18,22 @@ export function roundTo(x: number, digits = 0): number {
   if (!Number.isFinite(x) || Math.abs(x) >= 1e21) return x;
   // toFixed(100) is the exact decimal expansion of the double for any value
   // this app produces (and correctly rounded at 100 places beyond that).
-  const [whole, frac] = Math.abs(x).toFixed(100).split(".");
+  const [whole = "", frac = ""] = Math.abs(x).toFixed(100).split(".");
   const rest = frac.slice(digits);
   let n = BigInt(whole + frac.slice(0, digits));
   const tie = /^50*$/.test(rest);
-  if (rest[0] > "5" || (rest[0] === "5" && (!tie || n % 2n === 1n))) n += 1n;
+  const first = rest.charAt(0);
+  if (first > "5" || (first === "5" && (!tie || n % 2n === 1n))) n += 1n;
   const v = Number(`${n}e-${digits}`);
   return x < 0 && v !== 0 ? -v : v;
+}
+
+/**
+ * `a[i]` for an index the caller already knows is in range (taken from the array's own keys,
+ * a bounds check, or a parallel array). Type-only: same runtime behaviour as `a[i]`.
+ */
+export function nth<T>(a: readonly T[], i: number): T {
+  return a[i] as T;
 }
 
 /** Arithmetic mean; callers round the result with `roundTo`. */
@@ -41,7 +52,7 @@ export function localStamp(withTime: boolean): string {
 
 /** "red" -> "Red", "DARK blue" -> "Dark blue" (first letter up, rest down). */
 export function capitalize(w: string): string {
-  return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w;
+  return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
 }
 
 /** Canonical tee color: trimmed, single-spaced, each word capitalized ("dark blue" -> "Dark Blue"). */
@@ -59,4 +70,28 @@ export function asText(v: unknown): string {
   if (typeof v === "string") return v;
   if (v === undefined) return "";
   return JSON.stringify(v);
+}
+
+/** "Has a value": false for null, false, 0, "", [] and {}. */
+export function truthy(v: unknown): boolean {
+  if (v === null || v === undefined || v === false || v === "") return false;
+  if (typeof v === "number") return v !== 0;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v as object).length > 0;
+  return true;
+}
+
+/** o[key], or `def` when the key is absent (a present null stays null). */
+export function get(o: JsonObj, key: string, def: unknown = null): any {
+  return Object.hasOwn(o, key) ? o[key] : def;
+}
+
+/** Stable sort by key (equal keys keep their order, also when descending). */
+export function sortBy<T>(arr: T[], key: (x: T) => string | number, descending = false): T[] {
+  const dir = descending ? -1 : 1;
+  return [...arr].sort((a, c) => {
+    const ka = key(a);
+    const kc = key(c);
+    return ka < kc ? -dir : ka > kc ? dir : 0;
+  });
 }

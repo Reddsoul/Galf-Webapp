@@ -1,5 +1,5 @@
 /**
- * Scorecard extraction via a vision LLM (port of the original ocr_llm.py).
+ * Scorecard extraction via a vision LLM.
  *
  * Talks to any OpenAI-compatible chat endpoint — llama.cpp (llama-server),
  * Ollama, LM Studio, vLLM — or Ollama's native /api/chat, so the model runs
@@ -27,11 +27,9 @@
 import sharp from "sharp";
 import { asText, capitalize } from "./num.js";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-/** Bad input image (Python ValueError). */
+/** Bad input image (unreadable or unsupported image). */
 export class ImageError extends Error {}
-/** Endpoint unreachable / unusable output (Python RuntimeError). */
+/** Endpoint unreachable / unusable output . */
 export class LLMError extends Error {}
 
 class HTTPStatusError extends Error {
@@ -43,7 +41,7 @@ class HTTPStatusError extends Error {
   }
 }
 
-export const PROMPT = `You are reading a photo of a golf scorecard. Extract its data as JSON.
+const PROMPT = `You are reading a photo of a golf scorecard. Extract its data as JSON.
 
 Return ONLY a JSON object, no prose, matching exactly this schema:
 {

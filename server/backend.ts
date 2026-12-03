@@ -1,38 +1,25 @@
 /** Domain logic: courses, rounds, handicap, stats, clubs, training. */
 import type { DB } from "./db.js";
-import { asText, localStamp, mean, normalizeTeeColor, roundTo } from "./num.js";
-import { adjustedGross, courseHandicap, differential } from "./whs.js";
+import { asText, get, localStamp, mean, normalizeTeeColor, nth, roundTo, sortBy, truthy } from "./num.js";
 import { generateScorecardData } from "./scorecard.js";
+import { advancedStats, clubAnalytics, strokeLeaks, summaryStats } from "./stats.js";
 import type {
   ClubDict,
   CourseDict,
-  Entry18,
+  DifferentialRow,
+  HandicapProgress,
+  HandicapResult,
   JsonObj,
-  PairedRound,
   RoundDict,
   TeeBoxDict,
   TrainingDict,
 } from "./types.js";
+import { courseHandicap, handicap } from "./whs.js";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-// Club categories for analytics (category is the only field used)
-export const CLUB_CATEGORIES: Record<string, string> = {
-  Driver: "driver",
-  "3 Wood": "wood", "5 Wood": "wood", "7 Wood": "wood",
-  Hybrid: "hybrid", "2 Hybrid": "hybrid", "3 Hybrid": "hybrid",
-  "4 Hybrid": "hybrid", "5 Hybrid": "hybrid",
-  "2 Iron": "iron", "3 Iron": "iron", "4 Iron": "iron",
-  "5 Iron": "iron", "6 Iron": "iron", "7 Iron": "iron",
-  "8 Iron": "iron", "9 Iron": "iron",
-  PW: "wedge", GW: "wedge", SW: "wedge", LW: "wedge",
-  Putter: "putter",
-};
-
-const STATS_CACHE_VERSION = 4;
+const STATS_CACHE_VERSION = 5;
 
 // Defaults for the settings bag; unknown keys sent by the client are ignored.
-export const DEFAULT_SETTINGS: Record<string, unknown> = {
+const DEFAULT_SETTINGS: Record<string, unknown> = {
   theme: "green", // "green" | "burgundy"
   ocr_enabled: true, // show Scan Card + allow /api/courses/scan
   sim_in_handicap: false, // opt in: serious sim rounds feed the handicap index
@@ -50,23 +37,11 @@ export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
 /** Error the HTTP layer turns into a 400. */
 export class ClientError extends Error {}
 
+export { get, truthy };
+
 // ---------------------------------------------------------------------------
 // JSON value helpers
 // ---------------------------------------------------------------------------
-
-/** "Has a value": false for null, false, 0, "", [] and {}. */
-export function truthy(v: unknown): boolean {
-  if (v === null || v === undefined || v === false || v === "") return false;
-  if (typeof v === "number") return v !== 0;
-  if (Array.isArray(v)) return v.length > 0;
-  if (typeof v === "object") return Object.keys(v as object).length > 0;
-  return true;
-}
-
-/** o[key], or `def` when the key is absent (a present null stays null). */
-export function get(o: JsonObj, key: string, def: unknown = null): any {
-  return Object.prototype.hasOwnProperty.call(o, key) ? o[key] : def;
-}
 
 function isDict(v: unknown): v is JsonObj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -95,16 +70,6 @@ function jsonCol(v: unknown): string | null {
 
 function boolCol(v: unknown): boolean | null {
   return v === null || v === undefined ? null : Boolean(v);
-}
-
-/** Stable sort by key (equal keys keep their order, also when descending). */
-function sortBy<T>(arr: T[], key: (x: T) => string | number, descending = false): T[] {
-  const dir = descending ? -1 : 1;
-  return [...arr].sort((a, c) => {
-    const ka = key(a);
-    const kc = key(c);
-    return ka < kc ? -dir : ka > kc ? dir : 0;
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -148,7 +113,7 @@ function clubToDict(c: any): ClubDict {
   return d;
 }
 
-export function trainingToDict(s: any): TrainingDict {
+function trainingToDict(s: any): TrainingDict {
   return {
     id: s.id,
     date: s.date,
@@ -271,9 +236,7 @@ export class GolfBackend {
       return null;
     }
     if (typeof name !== "string" && typeof name !== "number") return null;
-    const c = this.db
-      .prepare("SELECT * FROM courses WHERE user_id = ? AND name = ? LIMIT 1")
-      .get(this.userId, b(name));
+    const c = this.db.prepare("SELECT * FROM courses WHERE user_id = ? AND name = ? LIMIT 1").get(this.userId, b(name));
     return c ? this.courseToDict(c) : null;
   }
 
@@ -301,7 +264,7 @@ export class GolfBackend {
         // whole number, optional sign and surrounding whitespace
         const m = /^\s*([+-]?\d+)\s*$/.exec(v);
         if (!m) throw missing;
-        iv = parseInt(m[1].replace(/_/g, ""), 10);
+        iv = parseInt((m[1] as string).replace(/_/g, ""), 10);
       }
       if (!(iv >= 1 && iv <= 18)) throw new ClientError(`Hole ${i + 1}: handicap must be 1-18`);
       vals.push(iv);
@@ -411,7 +374,9 @@ export class GolfBackend {
     // Home club follows a rename once no course is left under the old name
     const home = this.userPrefs.home_club || "";
     if (home && oldClub === home && cd.club && cd.club !== home) {
-      const left = this.db.prepare("SELECT 1 FROM courses WHERE user_id = ? AND club = ? LIMIT 1").get(this.userId, home);
+      const left = this.db
+        .prepare("SELECT 1 FROM courses WHERE user_id = ? AND club = ? LIMIT 1")
+        .get(this.userId, home);
       if (!left) {
         this.userPrefs.home_club = cd.club;
         this.saveUserPrefs();
@@ -423,7 +388,9 @@ export class GolfBackend {
   deleteCourse(name: string): void {
     // Delete every row with this name so legacy duplicates go together and
     // the DB matches what the client removes from its list.
-    const rows = this.db.prepare("SELECT id FROM courses WHERE user_id = ? AND name = ?").all(this.userId, name) as any[];
+    const rows = this.db
+      .prepare("SELECT id FROM courses WHERE user_id = ? AND name = ?")
+      .all(this.userId, name) as any[];
     this.db.transaction(() => {
       for (const r of rows) {
         this.db.prepare("DELETE FROM tee_boxes WHERE course_id = ?").run(r.id);
@@ -457,7 +424,8 @@ export class GolfBackend {
       throw new ClientError(`Invalid holes_choice: ${asText(holesChoice)}`);
     }
     const holesPlayed = get(rd, "holes_played", 18);
-    if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18)) throw new ClientError("Invalid holes_played");
+    if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18))
+      throw new ClientError("Invalid holes_played");
     const scores = truthy(get(rd, "scores")) ? get(rd, "scores") : [];
     if (!Array.isArray(scores)) throw new ClientError("scores must be a list");
     const pars = course.pars;
@@ -532,181 +500,30 @@ export class GolfBackend {
 
   // --- handicap ---
 
-  private countsTowardHandicap(r: RoundDict): boolean {
-    return r.round_type === "solo" && !!r.is_serious && (truthy(this.userPrefs.sim_in_handicap) || !r.is_sim);
-  }
-
-  /** Pair front_9 + back_9 from same course+tee into virtual 18-hole entries. */
-  private pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
-    const buckets = new Map<string, { key: [string | null, string | null]; front: RoundDict[]; back: RoundDict[] }>();
-    for (const r of rounds9) {
-      const choice = r.holes_choice;
-      if (choice !== "front_9" && choice !== "back_9") continue;
-      const k = JSON.stringify([r.course_name, r.tee_color]);
-      if (!buckets.has(k)) buckets.set(k, { key: [r.course_name, r.tee_color], front: [], back: [] });
-      buckets.get(k)![choice === "front_9" ? "front" : "back"].push(r);
-    }
-    const paired: PairedRound[] = [];
-    for (const { key, front, back } of buckets.values()) {
-      const fronts = sortBy(front, (r) => r.date || "");
-      const backs = sortBy(back, (r) => r.date || "");
-      for (let i = 0; i < Math.min(fronts.length, backs.length); i++) {
-        const f = fronts[i];
-        const bk = backs[i];
-        // If individual rating < 50 it's already a 9-hole rating (sum both
-        // halves). If >= 50 it's the full 18-hole rating stored per half.
-        const r = f.tee_rating!;
-        const combined = r < 50 ? r + bk.tee_rating! : r;
-        const fd = f.date || "";
-        const bd = bk.date || "";
-        paired.push({
-          course_name: key[0],
-          tee_color: key[1],
-          total_score: f.total_score! + bk.total_score!,
-          tee_rating: combined,
-          tee_slope: f.tee_slope,
-          holes_played: 18,
-          date: fd >= bd ? fd : bd,
-          _paired: true,
-          _front: f,
-          _back: bk,
-        });
-      }
-    }
-    return paired;
-  }
-
-  /** Solo, serious rounds with a usable rating/slope (sim only if opted in). */
-  private eligibleRounds(all: RoundDict[]): RoundDict[] {
-    return all.filter(
-      (r) =>
-        this.countsTowardHandicap(r) &&
-        (r.holes_played === 9 || r.holes_played === 18) &&
-        r.tee_rating !== null &&
-        !!r.tee_slope &&
-        Number.isInteger(r.total_score),
+  private courseDicts(): CourseDict[] {
+    return (this.db.prepare("SELECT * FROM courses WHERE user_id = ?").all(this.userId) as any[]).map((c) =>
+      this.courseToDict(c),
     );
   }
 
-  /**
-   * Eligible rounds as 18-hole entries, oldest first. 9-hole halves are paired
-   * into virtual 18s BEFORE any windowing so a front-9 never loses its back-9
-   * partner to the 20-round cut.
-   */
-  private handicapEligible18s(all: RoundDict[]): Entry18[] {
-    const eligible = this.eligibleRounds(all);
-    const r18 = eligible.filter((r) => r.holes_played === 18);
-    const r9 = eligible.filter((r) => r.holes_played === 9);
-    const all18: Entry18[] = [...r18, ...this.pairNineHoles(r9)];
-    return sortBy(all18, (r) => r.date || "");
-  }
-
-  private courseMap(): Map<string, CourseDict> {
-    return new Map(this.getCourses().map((c) => [c.name, c]));
-  }
-
-  /**
-   * Walk eligible 18s oldest first. Each round's adjusted gross score uses the
-   * index as it stood before that round (par + 5 cap until one exists).
-   */
-  private differentialSeries(all: RoundDict[]): { entry: Entry18; ags: number; diff: number }[] {
-    const courses = this.courseMap();
-    const series: { entry: Entry18; ags: number; diff: number }[] = [];
-    const diffs: number[] = [];
-    const courseOf = (n: string | null) => (n === null ? undefined : courses.get(n));
-    for (const r of this.handicapEligible18s(all)) {
-      const recent = diffs.slice(-20);
-      const index = recent.length >= 3 ? this.applyHandicapTable([...recent].sort((a, c) => a - c)) : null;
-      let ags: number;
-      if ("_paired" in r) {
-        ags = [r._front, r._back].reduce((s, h) => s + adjustedGross(h, index, courseOf(h.course_name))!, 0);
-      } else {
-        ags = adjustedGross(r, index, courseOf(r.course_name))!;
-      }
-      const diff = differential(ags, r.tee_rating, r.tee_slope);
-      if (diff === null) continue;
-      diffs.push(diff);
-      series.push({ entry: r, ags, diff });
-    }
-    return series;
+  private handicapOf(rounds: RoundDict[], courses: CourseDict[] = this.courseDicts()): HandicapResult {
+    return handicap(rounds, courses, { simInHandicap: truthy(this.userPrefs.sim_in_handicap) });
   }
 
   calculateHandicapIndex(rounds?: RoundDict[]): number | null {
-    const all = rounds ?? this.getRounds();
-    // WHS: last 20 differentials (a paired 9+9 counts as one)
-    const diffs = this.differentialSeries(all)
-      .slice(-20)
-      .map((x) => x.diff);
-    if (diffs.length < 3) return null;
-    return this.applyHandicapTable(diffs.sort((a, c) => a - c));
+    return this.handicapOf(rounds ?? this.getRounds()).index;
   }
 
   /** What's missing before an index exists, for the home/stats hero. */
-  handicapProgress(rounds?: RoundDict[]): JsonObj {
-    const all = rounds ?? this.getRounds();
-    const series = this.differentialSeries(all);
-    const n = series.length;
-    const nines = this.eligibleRounds(all).filter((r) => r.holes_played === 9);
-    const paired = series.filter((x) => "_paired" in x.entry).length;
-    const simsExcluded =
-      !truthy(this.userPrefs.sim_in_handicap) &&
-      all.some((r) => r.is_sim && r.is_serious && r.round_type === "solo");
-    let provisional: number | null = null;
-    if (n >= 1 && n <= 2) provisional = roundTo(Math.min(...series.map((x) => x.diff)) - 2.0, 1);
-    return {
-      eligible: n,
-      needed: Math.max(0, 3 - n),
-      unpaired_9: nines.length - 2 * paired,
-      provisional,
-      sims_excluded: simsExcluded,
-    };
+  handicapProgress(rounds?: RoundDict[]): HandicapProgress {
+    return this.handicapOf(rounds ?? this.getRounds()).progress;
   }
 
-  private applyHandicapTable(sorted: number[]): number {
-    const n = sorted.length;
-    const lowest = (k: number) => mean(sorted.slice(0, k));
-    let idx: number;
-    if (n === 3) idx = sorted[0] - 2.0;
-    else if (n === 4) idx = sorted[0] - 1.0;
-    else if (n === 5) idx = sorted[0];
-    else if (n === 6) idx = lowest(2) - 1.0;
-    else if (n <= 8) idx = lowest(2);
-    else if (n <= 11) idx = lowest(3);
-    else if (n <= 14) idx = lowest(4);
-    else if (n <= 16) idx = lowest(5);
-    else if (n <= 18) idx = lowest(6);
-    else if (n === 19) idx = lowest(7);
-    else idx = lowest(8);
-    // WHS (2020+): no 0.96 "bonus for excellence" multiplier
-    return roundTo(idx, 1);
+  getScoreDifferentials(rounds?: RoundDict[]): DifferentialRow[] {
+    return this.handicapOf(rounds ?? this.getRounds()).differentials;
   }
 
   // --- aggregates ---
-
-  private roundSummaryCounts(rounds: RoundDict[]): Record<string, number> {
-    const c: Record<string, number> = {
-      total: 0, serious: 0, solo: 0, scramble: 0, sim: 0,
-      holes_18: 0, holes_9: 0, all_holes: 0,
-      hc_18: 0, hc_9: 0, hc_holes: 0,
-    };
-    for (const r of rounds) {
-      c.total += 1;
-      const holes = r.holes_played as number;
-      c.all_holes += holes;
-      if (r.is_sim) c.sim += 1;
-      if (r.is_serious) c.serious += 1;
-      if (r.round_type === "solo") c.solo += 1;
-      if (r.round_type === "scramble") c.scramble += 1;
-      if (holes === 18) c.holes_18 += 1;
-      else if (holes === 9) c.holes_9 += 1;
-      if (this.countsTowardHandicap(r)) {
-        c.hc_holes += holes;
-        if (holes === 18) c.hc_18 += 1;
-        else if (holes === 9) c.hc_9 += 1;
-      }
-    }
-    return c;
-  }
 
   getBestRound(isSim = false, rounds?: RoundDict[]): RoundDict | null {
     const all = rounds ?? this.getRounds();
@@ -719,28 +536,9 @@ export class GolfBackend {
     const full = candidates.filter((r) => r.holes_played === 18);
     if (full.length) candidates = full;
     const scoreVsPar = (r: RoundDict) => (r.total_score as number) - (r.par as number);
-    let best = candidates[0];
+    let best = nth(candidates, 0);
     for (const r of candidates.slice(1)) if (scoreVsPar(r) < scoreVsPar(best)) best = r;
     return best;
-  }
-
-  getScoreDifferentials(rounds?: RoundDict[]): JsonObj[] {
-    const out = this.differentialSeries(rounds ?? this.getRounds()).map((x) => {
-      const r = x.entry;
-      const label =
-        "_paired" in r
-          ? `${r.course_name} (F9 ${r._front.total_score} + B9 ${r._back.total_score})`
-          : r.course_name;
-      return {
-        diff: x.diff,
-        course: label,
-        score: r.total_score,
-        ags: x.ags,
-        holes: 18,
-        date: r.date || "N/A",
-      };
-    });
-    return sortBy(out, (x) => x.diff);
   }
 
   // --- clubs ---
@@ -783,7 +581,9 @@ export class GolfBackend {
   }
 
   deleteClub(name: string): void {
-    const club = this.db.prepare("SELECT id FROM clubs WHERE user_id = ? AND name = ? LIMIT 1").get(this.userId, name) as any;
+    const club = this.db
+      .prepare("SELECT id FROM clubs WHERE user_id = ? AND name = ? LIMIT 1")
+      .get(this.userId, name) as any;
     if (club) this.db.prepare("DELETE FROM clubs WHERE id = ?").run(club.id);
   }
 
@@ -798,160 +598,20 @@ export class GolfBackend {
   // --- statistics ---
 
   getStatistics(rounds?: RoundDict[]): JsonObj {
-    const rs = rounds ?? this.getRounds();
-    const c = this.roundSummaryCounts(rs);
-    // Avg scores: include sim rounds, derive 9h datapoints from 18h rounds
-    const all18: number[] = [];
-    const all9: number[] = [];
-    for (const r of rs) {
-      const score = r.total_score;
-      if (score === null || r.round_type !== "solo") continue;
-      if (r.is_serious || r.is_sim) {
-        if (r.holes_played === 18) {
-          all18.push(score);
-          all9.push(score / 2);
-        } else if (r.holes_played === 9) {
-          all9.push(score);
-        }
-      }
-    }
-    return {
-      total_rounds: c.total,
-      total_irl: c.total - c.sim,
-      total_sim: c.sim,
-      serious_rounds: c.serious,
-      solo_rounds: c.solo,
-      scramble_rounds: c.scramble,
-      rounds_18: c.holes_18,
-      rounds_9: c.holes_9,
-      avg_score_18: all18.length ? roundTo(mean(all18), 1) : null,
-      avg_score_9: all9.length ? roundTo(mean(all9), 1) : null,
-      handicap_eligible_18: c.hc_18,
-      handicap_eligible_9: c.hc_9,
-      total_holes_played: c.hc_holes,
-      all_holes_played: c.all_holes,
-    };
+    return summaryStats(rounds ?? this.getRounds(), truthy(this.userPrefs.sim_in_handicap));
   }
 
-  getAdvancedStatistics(): JsonObj {
+  /**
+   * Advanced stats through the stats_cache row. Rounds and courses load lazily:
+   * a cache hit touches neither.
+   */
+  private advancedCached(loadRounds: () => RoundDict[], loadCourses: () => CourseDict[]): JsonObj {
     const cacheRow = this.db.prepare("SELECT * FROM stats_cache WHERE user_id = ?").get(this.userId) as any;
     if (cacheRow && cacheRow.valid && cacheRow.version === STATS_CACHE_VERSION && cacheRow.data) {
       const data = typeof cacheRow.data === "string" ? JSON.parse(cacheRow.data) : cacheRow.data;
       if (truthy(data)) return data as JsonObj;
     }
-
-    const stats = {
-      gir: { par3: [] as number[], par4: [] as number[], par5: [] as number[], overall: [] as number[] },
-      putts: { par3: [] as number[], par4: [] as number[], par5: [] as number[], overall: [] as number[] },
-      strokes_to_green: { par3: [] as number[], par4: [] as number[], par5: [] as number[] },
-      three_putt_count: 0,
-      two_putt_count: 0,
-      one_putt_count: 0,
-      total_holes_with_putts: 0,
-      holes_with_stg: 0,
-      club_usage: {} as Record<string, number>,
-      scramble_opportunities: 0,
-      scramble_successes: 0,
-      penalties: { water: 0, ob: 0, unplayable: 0, total: 0 },
-      detailed_rounds: 0,
-    };
-
-    const courseByName = this.courseMap();
-
-    for (const rd of this.getRounds()) {
-      if (!truthy(rd.detailed_stats)) continue;
-      const course = rd.course_name === null ? undefined : courseByName.get(rd.course_name);
-      if (!course) continue;
-      const isSim = rd.is_sim;
-      const pars = course.pars;
-      const detailed = rd.detailed_stats;
-      stats.detailed_rounds += 1;
-
-      detailed.forEach((hole: JsonObj, holeIdx: number) => {
-        if (holeIdx >= pars.length) return;
-        const par = pars[holeIdx];
-        const parKey = par === 3 || par === 4 || par === 5 ? (`par${par}` as "par3" | "par4" | "par5") : null;
-        const stg = get(hole, "strokes_to_green");
-        const putts = get(hole, "putts");
-        const clubsUsed = get(hole, "clubs_used", []) ?? [];
-        const score = get(hole, "score");
-
-        if (stg !== null && stg !== undefined) {
-          // GIR / strokes-to-green include sim rounds: the approach shots are
-          // real player input (only putts are auto-rolled).
-          stats.holes_with_stg += 1;
-          const isGir = stg <= par - 2;
-          stats.gir.overall.push(isGir ? 1 : 0);
-          if (parKey) {
-            stats.gir[parKey].push(isGir ? 1 : 0);
-            stats.strokes_to_green[parKey].push(stg);
-          }
-          // Scramble depends on the total score (putts included), so sim
-          // rounds would taint it with random auto-putts — exclude them.
-          if (!isGir && score !== null && score !== undefined && !isSim) {
-            stats.scramble_opportunities += 1;
-            if (score <= par) stats.scramble_successes += 1;
-          }
-        }
-
-        if (putts !== null && putts !== undefined && !isSim) {
-          stats.putts.overall.push(putts);
-          stats.total_holes_with_putts += 1;
-          if (parKey) stats.putts[parKey].push(putts);
-          if (putts >= 3) stats.three_putt_count += 1;
-          else if (putts === 2) stats.two_putt_count += 1;
-          else if (putts === 1) stats.one_putt_count += 1;
-        }
-
-        for (const club of clubsUsed as string[]) {
-          if (club !== "X") stats.club_usage[club] = (stats.club_usage[club] ?? 0) + 1;
-        }
-
-        const pen = get(hole, "penalties");
-        if (truthy(pen)) {
-          stats.penalties.water += get(pen, "water", 0);
-          stats.penalties.ob += get(pen, "ob", 0);
-          stats.penalties.unplayable += get(pen, "unplayable", 0);
-          stats.penalties.total += get(pen, "total", 0);
-        }
-      });
-    }
-
-    const thp = stats.total_holes_with_putts;
-    const sco = stats.scramble_opportunities;
-    const dr = stats.detailed_rounds;
-    const hws = stats.holes_with_stg;
-    const rate = (n: number, d: number) => (d > 0 ? roundTo((n / d) * 100, 1) : null);
-    const result: JsonObj = {
-      gir_overall: calcPercentage(stats.gir.overall),
-      gir_par3: calcPercentage(stats.gir.par3),
-      gir_par4: calcPercentage(stats.gir.par4),
-      gir_par5: calcPercentage(stats.gir.par5),
-      avg_putts_overall: calcAverage(stats.putts.overall),
-      avg_putts_par3: calcAverage(stats.putts.par3),
-      avg_putts_par4: calcAverage(stats.putts.par4),
-      avg_putts_par5: calcAverage(stats.putts.par5),
-      avg_strokes_to_green_par3: calcAverage(stats.strokes_to_green.par3),
-      avg_strokes_to_green_par4: calcAverage(stats.strokes_to_green.par4),
-      avg_strokes_to_green_par5: calcAverage(stats.strokes_to_green.par5),
-      three_putt_rate: rate(stats.three_putt_count, thp),
-      two_putt_rate: rate(stats.two_putt_count, thp),
-      one_putt_rate: rate(stats.one_putt_count, thp),
-      scramble_rate: rate(stats.scramble_successes, sco),
-      club_usage: stats.club_usage,
-      // "tracked" = any hole with detailed approach data (GIR/STG), incl sim.
-      // Putting-rate denominators still use total_holes_with_putts (real only).
-      total_holes_tracked: hws,
-      total_holes_with_putts: thp,
-      scramble_opportunities: sco,
-      scramble_successes: stats.scramble_successes,
-      penalties_total: stats.penalties.total,
-      penalties_water: stats.penalties.water,
-      penalties_ob: stats.penalties.ob,
-      penalties_unplayable: stats.penalties.unplayable,
-      penalties_per_round: dr > 0 ? roundTo(stats.penalties.total / dr, 2) : null,
-    };
-
+    const result = advancedStats(loadRounds(), loadCourses());
     if (cacheRow) {
       this.db
         .prepare("UPDATE stats_cache SET valid = 1, version = ?, data = ? WHERE user_id = ?")
@@ -964,129 +624,70 @@ export class GolfBackend {
     return result;
   }
 
+  getAdvancedStatistics(): JsonObj {
+    return this.advancedCached(
+      () => this.getRounds(),
+      () => this.courseDicts(),
+    );
+  }
+
+  private bagClubNames(): string[] {
+    return this.getClubsSortedByDistance().map((c) => c.name);
+  }
+
   getClubAnalytics(): JsonObj {
-    const adv = this.getAdvancedStatistics();
-    const clubUsage: Record<string, number> = get(adv, "club_usage", {}) ?? {};
-    if (!truthy(clubUsage)) {
-      return { ranked_clubs: [], rarely_used: [], never_used: [], category_breakdown: {}, total_shots: 0 };
-    }
-    const totalShots = Object.values(clubUsage).reduce((a, c) => a + c, 0);
-    const ranked = sortBy(Object.entries(clubUsage), ([, n]) => n, true);
-    const rankedClubs = ranked.map(([name, count]) => ({
-      name,
-      count,
-      percentage: roundTo((count / totalShots) * 100, 1),
-    }));
-    const rarelyUsed = rankedClubs.filter((c) => c.percentage < 3);
-    const bagClubs = this.getClubsSortedByDistance().map((c) => c.name);
-    const usedClubs = new Set(Object.keys(clubUsage));
-    const neverUsed = bagClubs.filter((c) => !usedClubs.has(c));
-    const categoryBreakdown: Record<string, number> = {};
-    for (const [club, count] of Object.entries(clubUsage)) {
-      const cat = CLUB_CATEGORIES[club] ?? "other";
-      categoryBreakdown[cat] = (categoryBreakdown[cat] ?? 0) + count;
-    }
-    return {
-      ranked_clubs: rankedClubs,
-      rarely_used: rarelyUsed,
-      never_used: neverUsed,
-      category_breakdown: categoryBreakdown,
-      total_shots: totalShots,
-    };
+    return clubAnalytics(this.getAdvancedStatistics(), this.bagClubNames());
   }
 
   getStrokeLeakAnalysis(): JsonObj[] {
-    const adv = this.getAdvancedStatistics();
-    const insights: JsonObj[] = [];
-    const val = (k: string): number | null => get(adv, k);
-    const stg4 = val("avg_strokes_to_green_par4");
-    if (stg4 !== null && stg4 !== undefined) {
-      const excess = stg4 - 2;
-      if (excess > 1) {
-        insights.push({
-          area: "approach",
-          severity: excess > 2 ? "high" : "medium",
-          message: `On Par 4s, you're averaging ${stg4.toFixed(1)} strokes to reach the green (target: 2)`,
-          stat: stg4,
-        });
-      }
-    }
-    const stg3 = val("avg_strokes_to_green_par3");
-    if (stg3 !== null && stg3 !== undefined) {
-      const excess = stg3 - 1;
-      if (excess > 0.5) {
-        insights.push({
-          area: "tee_shots_par3",
-          severity: excess > 1 ? "high" : "medium",
-          message: `On Par 3s, you're averaging ${stg3.toFixed(1)} strokes to reach the green (target: 1)`,
-          stat: stg3,
-        });
-      }
-    }
-    const tpr = val("three_putt_rate");
-    if (tpr !== null && tpr !== undefined && tpr > 10) {
-      insights.push({
-        area: "putting",
-        severity: tpr > 20 ? "high" : "medium",
-        message: `3-putt rate is ${tpr.toFixed(1)}% (${get(adv, "total_holes_with_putts", 0)} holes tracked)`,
-        stat: tpr,
-      });
-    }
-    const avgPutts = val("avg_putts_overall");
-    if (avgPutts !== null && avgPutts !== undefined && avgPutts > 2.1) {
-      insights.push({
-        area: "putting_avg",
-        severity: "medium",
-        message: `Averaging ${avgPutts.toFixed(2)} putts per hole (tour avg: ~1.8)`,
-        stat: avgPutts,
-      });
-    }
-    const gir = val("gir_overall");
-    if (gir !== null && gir !== undefined && gir < 30) {
-      insights.push({
-        area: "gir",
-        severity: gir < 20 ? "high" : "medium",
-        message: `GIR is ${gir.toFixed(1)}% (amateur target: 30-40%)`,
-        stat: gir,
-      });
-    }
-    const order: Record<string, number> = { high: 0, medium: 1, low: 2 };
-    return sortBy(insights, (x) => order[x.severity] ?? 2);
+    return strokeLeaks(this.getAdvancedStatistics());
   }
 
   // --- aggregate bundles (one request per screen, rounds loaded once) ---
 
   getHomeBundle(): JsonObj {
     const rounds = this.getRounds();
+    const courses = this.courseDicts();
+    const hc = this.handicapOf(rounds, courses);
+    const adv = this.advancedCached(
+      () => rounds,
+      () => courses,
+    );
     const best = this.getBestRound(false, rounds);
     const bestSim = this.getBestRound(true, rounds);
     return {
       stats: this.getStatistics(rounds),
-      handicap_index: this.calculateHandicapIndex(rounds),
-      handicap_progress: this.handicapProgress(rounds),
+      handicap_index: hc.index,
+      handicap_progress: hc.progress,
       best: best ?? {},
       best_sim: bestSim ?? {},
-      best_scorecard: best ? generateScorecardData(this, best) : null,
-      best_sim_scorecard: bestSim ? generateScorecardData(this, bestSim) : null,
-      advanced: this.getAdvancedStatistics(),
+      best_scorecard: best ? generateScorecardData(best, this.getCourseByName(best.course_name)) : null,
+      best_sim_scorecard: bestSim ? generateScorecardData(bestSim, this.getCourseByName(bestSim.course_name)) : null,
+      advanced: adv,
       rounds: this.getFilteredRounds("all", rounds),
       training: this.getTrainingSessions(),
-      leaks: this.getStrokeLeakAnalysis(),
+      leaks: strokeLeaks(adv),
     };
   }
 
   getStatsBundle(): JsonObj {
     const rounds = this.getRounds();
+    const courses = this.courseDicts();
+    const hc = this.handicapOf(rounds, courses);
+    const adv = this.advancedCached(
+      () => rounds,
+      () => courses,
+    );
     const best = this.getBestRound(false, rounds);
     return {
       stats: this.getStatistics(rounds),
-      handicap_index: this.calculateHandicapIndex(rounds),
-      handicap_progress: this.handicapProgress(rounds),
-      advanced: this.getAdvancedStatistics(),
-      leaks: this.getStrokeLeakAnalysis(),
-      differentials: this.getScoreDifferentials(rounds),
+      handicap_index: hc.index,
+      handicap_progress: hc.progress,
+      advanced: adv,
+      leaks: strokeLeaks(adv),
+      differentials: hc.differentials,
       best: best ?? {},
-      club_analytics: this.getClubAnalytics(),
+      club_analytics: clubAnalytics(adv, this.bagClubNames()),
     };
   }
 
@@ -1118,7 +719,9 @@ export class GolfBackend {
     let id = 0;
     this.db.transaction(() => {
       const info = this.db
-        .prepare("INSERT INTO training_sessions (user_id, date, drills, notes, duration_minutes) VALUES (?, ?, ?, ?, ?)")
+        .prepare(
+          "INSERT INTO training_sessions (user_id, date, drills, notes, duration_minutes) VALUES (?, ?, ?, ?, ?)",
+        )
         .run(
           this.userId,
           b(get(data, "date", localStamp(false))),
@@ -1139,14 +742,6 @@ export class GolfBackend {
       .run(sessionId, this.userId);
     return info.changes > 0;
   }
-}
-
-function calcPercentage(values: number[]): number | null {
-  return values.length ? roundTo(mean(values) * 100, 1) : null;
-}
-
-function calcAverage(values: number[]): number | null {
-  return values.length ? roundTo(mean(values), 2) : null;
 }
 
 // Iron names in descending order used for adaptive drill ordering
@@ -1172,12 +767,21 @@ function adaptiveDrillTemplate(clubs: any[]): JsonObj[] {
       "Combine both feelings in the two-handed swings. " +
       "Recommended by Harvey Penick and widely used in modern practice curricula.",
     drills: [
-      { name: "10 swings — left arm only", resultType: "check",
-        desc: "Full-speed swings with left arm only. Feel the swing path and natural release through the ball." },
-      { name: "10 swings — right arm only", resultType: "check",
-        desc: "Full-speed swings with right arm only. Feel the power source and wrist hinge." },
-      { name: "10 swings — both arms", resultType: "check",
-        desc: "Full swings combining the feelings from each arm. Build rhythm before hitting your first shot." },
+      {
+        name: "10 swings — left arm only",
+        resultType: "check",
+        desc: "Full-speed swings with left arm only. Feel the swing path and natural release through the ball.",
+      },
+      {
+        name: "10 swings — right arm only",
+        resultType: "check",
+        desc: "Full-speed swings with right arm only. Feel the power source and wrist hinge.",
+      },
+      {
+        name: "10 swings — both arms",
+        resultType: "check",
+        desc: "Full swings combining the feelings from each arm. Build rhythm before hitting your first shot.",
+      },
     ],
   });
 
@@ -1186,20 +790,51 @@ function adaptiveDrillTemplate(clubs: any[]): JsonObj[] {
     category: "PUTTING",
     clubs: [],
     drills: [
-      { name: "20 in a row from 3'", resultType: "streak", resultLabel: "Best streak",
-        desc: "Set up 3 feet from the hole. Make 20 consecutive putts — keep going past 20. Start over on any miss." },
-      { name: "8/10 from 6'", resultType: "count", target: 10, resultLabel: "Made",
-        desc: "Place 10 balls around the hole at 6 feet. Make at least 8 to pass." },
-      { name: "10 in a row from 20 ft", resultType: "streak", resultLabel: "Best streak",
-        desc: "From 20 feet, make 10 consecutive putts within a 3-foot circle. Start over on any miss." },
-      { name: "10 in a row from 30 ft", resultType: "streak", resultLabel: "Best streak",
-        desc: "From 30 feet, make 10 consecutive putts within a 3-foot circle. Lag putting focus. Start over on any miss." },
-      { name: "8/10 from 50 ft", resultType: "count", target: 10, resultLabel: "Made",
-        desc: "From 50 feet, get 8 of 10 putts to stop within a 3-foot circle of the hole." },
-      { name: "3 Strikes and You're Out", resultType: "count", resultLabel: "Total makes",
-        desc: "Putt from different spots around the hole. Three misses ends the game. Track total makes before striking out." },
-      { name: "20 Tee Game", resultType: "count", target: 20, resultLabel: "Made",
-        desc: "Place 20 tees at various distances and positions around the hole. Make as many as possible." },
+      {
+        name: "20 in a row from 3'",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "Set up 3 feet from the hole. Make 20 consecutive putts — keep going past 20. Start over on any miss.",
+      },
+      {
+        name: "8/10 from 6'",
+        resultType: "count",
+        target: 10,
+        resultLabel: "Made",
+        desc: "Place 10 balls around the hole at 6 feet. Make at least 8 to pass.",
+      },
+      {
+        name: "10 in a row from 20 ft",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "From 20 feet, make 10 consecutive putts within a 3-foot circle. Start over on any miss.",
+      },
+      {
+        name: "10 in a row from 30 ft",
+        resultType: "streak",
+        resultLabel: "Best streak",
+        desc: "From 30 feet, make 10 consecutive putts within a 3-foot circle. Lag putting focus. Start over on any miss.",
+      },
+      {
+        name: "8/10 from 50 ft",
+        resultType: "count",
+        target: 10,
+        resultLabel: "Made",
+        desc: "From 50 feet, get 8 of 10 putts to stop within a 3-foot circle of the hole.",
+      },
+      {
+        name: "3 Strikes and You're Out",
+        resultType: "count",
+        resultLabel: "Total makes",
+        desc: "Putt from different spots around the hole. Three misses ends the game. Track total makes before striking out.",
+      },
+      {
+        name: "20 Tee Game",
+        resultType: "count",
+        target: 20,
+        resultLabel: "Made",
+        desc: "Place 20 tees at various distances and positions around the hole. Make as many as possible.",
+      },
     ],
   });
 

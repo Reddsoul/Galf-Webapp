@@ -2,6 +2,11 @@
   // Browser script (no import/export): functions stay global so the inline
   // onclick="..." handlers keep working. Type-check only; the server strips
   // types in memory and serves the result as /static/app.js (server/app.ts).
+  //
+  // Staged strictness: the flags below are on. strictNullChecks (~245 errors)
+  // and noImplicitAny (~470, mostly untyped parameters) stay off for this
+  // legacy single file and are switched on module by module as it is split
+  // into ES modules; extracted modules must be written strict from day one.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -9,6 +14,13 @@
     "noEmit": true,
     "strict": false,
     "noImplicitAny": false,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "noImplicitThis": true,
+    "alwaysStrict": true,
+    "useUnknownInCatchVariables": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },

@@ -2,8 +2,15 @@ node_modules
 dist/
 data/
 .env
+.env.*
 .sync-backups/
 legacy-python/
 .DS_Store
 archived-contexts/
 thoughts/
+.claude/
+.vscode/
+*.db
+!test/fixtures/*.db
+*.bak
+*.log

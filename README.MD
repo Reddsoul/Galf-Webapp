@@ -24,7 +24,7 @@ A self-hosted mobile golf companion that lives on your iPhone. Log rounds, track
 
 ## Requirements
 
-- Docker (recommended), **or** Node.js 22+ (24 LTS recommended)
+- Docker (recommended), **or** Node.js 22.14+ (24 LTS recommended)
 
 No accounts, no external services, no telemetry. The app runs fully on your own hardware. The only thing fetched from the internet is the `marked` markdown library (loaded from a CDN to render the in-app manual); the browser caches it, and the rest of the app works offline.
 
@@ -70,7 +70,7 @@ Scorecard scanning needs a vision LLM on another machine; see the scanning setup
 
 ### 2. Configure (optional)
 
-Create a `.env` file with any of the variables below. Defaults work out of the box without one.
+Defaults work out of the box. To change them, set the variables below in the environment, or keep them in a `.env` file and start with `node --env-file=.env dist/server/main.js` (`npm start` itself does not read `.env`; only Docker Compose does).
 
 The app reads `PORT`, `DATA_PATH`, and `APP_NAME` from environment variables.
 
@@ -80,7 +80,7 @@ The app reads `PORT`, `DATA_PATH`, and `APP_NAME` from environment variables.
 npm start
 ```
 
-For development, `npm run dev` rebuilds the browser script and runs the server straight from TypeScript.
+For development, `npm run dev` runs the server straight from TypeScript. There is no browser build step: the server serves `client/app.ts` with its types stripped.
 
 The startup banner prints the local and network URLs.
 
@@ -125,11 +125,11 @@ To restore, replace `galf.db` with your backup and restart the app.
 
 ## Configuration
 
-All config via environment variables (or `.env` file):
+All config is via environment variables (Docker Compose also reads them from `.env`):
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `5003` | Port the app listens on (set `PORT=5003` in `.env`) |
+| `PORT` | `5003` | Port the app listens on |
 | `DATA_PATH` | `./data` | Directory for `galf.db` |
 | `APP_NAME` | `Galf` | Name shown in startup banner |
 | `OCR_LLM_KEEP_ALIVE` | `0` | Ollama native only: how long the model stays in RAM after a scan |
@@ -190,17 +190,21 @@ scripts/sync.sh --apply --restart   # then rebuild on the NAS over ssh (needs GA
 ## Development
 
 ```
-server/    HTTP server, SQLite access, handicap/stats logic, scan-LLM client
-client/    app.ts — the browser app (served as /static/app.js, types stripped at request time)
-test/      unit tests (vitest)
+server/     HTTP server, SQLite access, handicap/stats logic, scan-LLM client
+client/     app.ts — the browser app (served as /static/app.js, types stripped at request time)
+templates/  index.html and static assets (css, icons)
+scripts/    sync.sh (deploy to the NAS), ocr-cli.ts (scan one image from the shell)
+test/       vitest: unit, route-contract and migration tests
+docs/       design notes
 ```
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Build the browser script, run the server from source |
-| `npm run build` | Compile the server to `dist/` |
-| `npm run typecheck` | Type-check server and client |
-| `npm test` | Unit tests (rounding, handicap math against frozen expected values) |
+| `npm run dev` | Run the server from source (no build step) |
+| `npm run build` | Compile the server to `dist/` (tests excluded) |
+| `npm run check` | Lint and format check (Biome); `npx biome check --write .` fixes what it can |
+| `npm run typecheck` | Type-check server, tests and client |
+| `npm test` | Unit tests, HTTP route contract snapshots, migrations (rounding and handicap math against frozen expected values) |
 
 The server strips TypeScript types from `client/app.ts` in memory and serves the result as `/static/app.js` (no build step, no bundler, no reformatting; types become whitespace so line/column positions match the source). Edit `client/app.ts` and reload the page. The browser app is a classic script: its functions are globals because the markup calls them from `onclick=` attributes.
 

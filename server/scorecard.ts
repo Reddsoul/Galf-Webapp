@@ -1,15 +1,12 @@
 /** Scorecard export data. */
-import type { GolfBackend } from "./backend.js";
-import type { JsonObj, RoundDict } from "./types.js";
+import { nth } from "./num.js";
+import type { CourseDict, JsonObj, RoundDict } from "./types.js";
 import { roundHoleLayout, strokesPerHole } from "./whs.js";
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 const sum = (a: any[]) => a.reduce((s: number, v: number | null) => s + (v ?? 0), 0);
 const nonEmpty = (a: unknown) => Array.isArray(a) && a.length > 0;
 
-export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonObj {
-  const course = backend.getCourseByName(r.course_name);
+export function generateScorecardData(r: RoundDict, course: CourseDict | null): JsonObj {
   const scores: any[] = r.scores;
   const pars: number[] = nonEmpty(r.pars)
     ? r.pars!
@@ -24,10 +21,10 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   if (holeHcp && ch !== null && holes.length) {
     const given = strokesPerHole(
       ch,
-      holes.map((i) => holeHcp[i]),
+      holes.map((i) => nth(holeHcp, i)),
     );
     holes.forEach((i, k) => {
-      strokes[i] = given[k];
+      strokes[i] = nth(given, k);
     });
   }
   if (ch !== null && r.total_score !== null) netTotal = r.total_score - ch;
@@ -39,7 +36,7 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   const putts = scores.map((_, i) => {
     if (i >= detailed.length) return null;
     const h = detailed[i] || {};
-    return Object.prototype.hasOwnProperty.call(h, "putts") ? h.putts : null;
+    return Object.hasOwn(h, "putts") ? h.putts : null;
   });
   const diff = (r.total_score as number) - (r.par as number);
   const diffStr = diff > 0 ? `+${diff}` : diff === 0 ? "E" : String(diff);
@@ -47,8 +44,7 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   const back9Scores = scores.length > 9 ? scores.slice(9, 18).filter((s) => s !== null) : [];
   // Filter putts with the same mask as scores so indices line up in the UI.
   const front9Putts = scores.slice(0, 9).flatMap((s, i) => (s !== null ? [putts[i]] : []));
-  const back9Putts =
-    scores.length > 9 ? scores.slice(9, 18).flatMap((s, i) => (s !== null ? [putts[9 + i]] : [])) : [];
+  const back9Putts = scores.length > 9 ? scores.slice(9, 18).flatMap((s, i) => (s !== null ? [putts[9 + i]] : [])) : [];
   const front9Pars = pars.slice(0, 9);
   const back9Pars = pars.length > 9 ? pars.slice(9, 18) : [];
   const front9Yards = yardages.length >= 9 ? yardages.slice(0, 9) : yardages;

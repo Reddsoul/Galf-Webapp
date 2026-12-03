@@ -1,7 +1,6 @@
 /**
- * HTTP layer (port of the original Flask app.py). Plain node:http with a small router so the
- * Flask/Werkzeug behaviour the client relies on is reproduced exactly:
- * 404 vs 405, <path:name> and <int:id> converters, jsonify output, static
+ * HTTP layer. Plain node:http with a small router that gives the client the
+ * behaviour it relies on: 404 vs 405, <path:name> and <int:id> converters, jsonify output, static
  * file headers, gzip and asset caching.
  */
 import fs from "node:fs";
@@ -12,12 +11,10 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { ClientError, GolfBackend, SETTINGS_KEYS, truthy } from "./backend.js";
 import type { DB } from "./db.js";
-import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
 import { asText } from "./num.js";
+import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
 import { generateScorecardData } from "./scorecard.js";
 import type { JsonObj } from "./types.js";
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 const OCR_KEYS = ["ocr_llm_url", "ocr_llm_model", "ocr_llm_api_key", "ocr_llm_verified"];
 
@@ -40,7 +37,7 @@ class Res {
     this.headers["Content-Type"] = contentType;
   }
   get mimetype(): string {
-    return this.headers["Content-Type"].split(";")[0].trim();
+    return (this.headers["Content-Type"] as string).split(";")[0]?.trim() ?? "";
   }
 }
 
@@ -61,7 +58,7 @@ const SERVER_ERROR_HTML =
 const html = (status: number, body: string) => new Res(status, Buffer.from(body, "utf8"), "text/html; charset=utf-8");
 const notFound = () => html(404, NOT_FOUND_HTML);
 
-/** Thrown to short-circuit a handler with a ready response (Flask abort()). */
+/** Thrown to short-circuit a handler with a ready response (like an HTTP abort). */
 class Abort {
   constructor(public readonly res: Res) {}
 }
@@ -81,12 +78,12 @@ class Req {
 
   /** request.get_json(silent=True) must be a dict, else 400. */
   jsonBody(): JsonObj {
-    const ct = String(this.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    const ct = (String(this.headers["content-type"] ?? "").split(";")[0] ?? "").trim().toLowerCase();
     const isJson = ct === "application/json" || (ct.startsWith("application/") && ct.endsWith("+json"));
     let data: unknown = null;
     if (isJson) {
       try {
-        data = parsePythonJson(this.raw.toString("utf8"));
+        data = parseLenientJson(this.raw.toString("utf8"));
       } catch {
         data = null;
       }
@@ -98,28 +95,31 @@ class Req {
   }
 }
 
-/** json.loads also accepts NaN / Infinity / -Infinity. */
-function parsePythonJson(text: string): unknown {
+/** Like JSON.parse, but also accepts bare NaN / Infinity / -Infinity. */
+function parseLenientJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (e) {
     if (!/NaN|Infinity/.test(text)) throw e;
     // Replace bare NaN/Infinity tokens outside strings with sentinels.
     const marked = text.replace(/("(?:[^"\\]|\\.)*")|(-?Infinity|NaN)/g, (_m, str, tok) =>
-      str ? str : `{"__pyfloat__":"${tok}"}`,
+      str ? str : `{"__nonfinite__":"${tok}"}`,
     );
     return JSON.parse(marked, (_k, v) =>
-      v && typeof v === "object" && "__pyfloat__" in v ? Number(v.__pyfloat__ === "NaN" ? NaN : v.__pyfloat__) : v,
+      v && typeof v === "object" && "__nonfinite__" in v
+        ? Number(v.__nonfinite__ === "NaN" ? NaN : v.__nonfinite__)
+        : v,
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Router (Werkzeug semantics: static path parts beat converters; a matching
+// Router (static path parts beat converters; a matching
 // path with the wrong method is a 405)
 // ---------------------------------------------------------------------------
 
-type Handler = (req: Req, params: Record<string, string>) => Res | Promise<Res>;
+type Params = Record<"name" | "filename" | "round_id" | "session_id", string>;
+type Handler = (req: Req, params: Params) => Res | Promise<Res>;
 interface Route {
   re: RegExp;
   keys: string[];
@@ -160,7 +160,7 @@ class Router {
     this.routes.push({ re, keys, methods: m, handler, weight });
     this.routes.sort((a, b) => b.weight - a.weight);
   }
-  match(method: string, p: string): { handler: Handler; params: Record<string, string> } | "405" | null {
+  match(method: string, p: string): { handler: Handler; params: Params } | "405" | null {
     let pathMatched = false;
     for (const r of this.routes) {
       const m = r.re.exec(p);
@@ -170,15 +170,15 @@ class Router {
         continue;
       }
       const params: Record<string, string> = {};
-      r.keys.forEach((k, i) => (params[k] = m[i + 1]));
-      return { handler: r.handler, params };
+      r.keys.forEach((k, i) => (params[k] = m[i + 1] as string));
+      return { handler: r.handler, params: params as Params };
     }
     return pathMatched ? "405" : null;
   }
 }
 
 // ---------------------------------------------------------------------------
-// Static files (Flask send_from_directory)
+// Static files
 // ---------------------------------------------------------------------------
 
 const MIME: Record<string, string> = {
@@ -255,7 +255,7 @@ function clientScript(appDir: string) {
     mtimeMs,
     send(req: Req): Res {
       const { mtimeMs: m, body } = get();
-      return sendBody(req, () => body, m, body.length, MIME[".js"], "app.js");
+      return sendBody(req, () => body, m, body.length, MIME[".js"] as string, "app.js");
     },
   };
 }
@@ -307,7 +307,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   // --- shell ---
   router.add(["GET"], "/", () => {
     let tpl = fs.readFileSync(path.join(appDir, "templates", "index.html"), "utf8");
-    if (tpl.endsWith("\n")) tpl = tpl.slice(0, -1); // Jinja drops one trailing newline
+    if (tpl.endsWith("\n")) tpl = tpl.slice(0, -1); // the template renders without its trailing newline
     const body = tpl.replace(/\{\{\s*v\s*\}\}/g, String(assetVersion()));
     return new Res(200, Buffer.from(body, "utf8"), "text/html; charset=utf-8");
   });
@@ -368,7 +368,10 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       return json(await client.processImage(image));
     } catch (e) {
       if (e instanceof ImageError) {
-        return json({ error: "Could not read image", tip: "Try better lighting or a flatter angle", detail: e.message }, 400);
+        return json(
+          { error: "Could not read image", tip: "Try better lighting or a flatter angle", detail: e.message },
+          400,
+        );
       }
       if (e instanceof LLMError) {
         process.stderr.write(`[galf] LLM scan failed: ${e.message}\n`);
@@ -405,14 +408,16 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   });
   router.add(["GET"], "/api/rounds/<int:round_id>/scorecard", (_req, { round_id }) => {
     const r = backend.getRoundById(parseInt(round_id, 10));
-    if (r) return json(generateScorecardData(backend, r));
+    if (r) return json(generateScorecardData(r, backend.getCourseByName(r.course_name)));
     return json({ error: "Not found" }, 404);
   });
 
   // --- clubs ---
   router.add(["GET"], "/api/clubs", () => json(backend.getClubsSortedByDistance()));
   router.add(["POST"], "/api/clubs", (req) => json({ ok: backend.addClub(req.jsonBody()) }));
-  router.add(["PUT"], "/api/clubs/<path:name>", (req, { name }) => json({ ok: backend.updateClub(name, req.jsonBody()) }));
+  router.add(["PUT"], "/api/clubs/<path:name>", (req, { name }) =>
+    json({ ok: backend.updateClub(name, req.jsonBody()) }),
+  );
   router.add(["DELETE"], "/api/clubs/<path:name>", (_req, { name }) => {
     backend.deleteClub(name);
     return json({ ok: true });
@@ -464,7 +469,12 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
     if (!key && !truthy(data.clear_key)) key = backend.userPrefs.ocr_llm_api_key ?? "";
     const result: JsonObj = await new LLMScorecardOCR(url, model, key).check();
     if (truthy(result.ok)) {
-      Object.assign(backend.userPrefs, { ocr_llm_url: url, ocr_llm_model: model, ocr_llm_api_key: key, ocr_llm_verified: true });
+      Object.assign(backend.userPrefs, {
+        ocr_llm_url: url,
+        ocr_llm_model: model,
+        ocr_llm_api_key: key,
+        ocr_llm_verified: true,
+      });
       backend.saveUserPrefs();
     }
     result.prefs = publicPrefs();
@@ -488,7 +498,9 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       return await m.handler(req, m.params);
     } catch (e) {
       if (e instanceof Abort) return e.res;
-      process.stderr.write(`[galf] ${req.method} ${req.path} failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+      process.stderr.write(
+        `[galf] ${req.method} ${req.path} failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`,
+      );
       return html(500, SERVER_ERROR_HTML);
     }
   }
@@ -498,7 +510,12 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       res.headers["Cache-Control"] = "public, max-age=31536000, immutable";
     }
     const accept = String(req.headers["accept-encoding"] ?? "").toLowerCase();
-    if (res.status === 200 && GZIP_TYPES.has(res.mimetype) && !res.headers["Content-Encoding"] && accept.includes("gzip")) {
+    if (
+      res.status === 200 &&
+      GZIP_TYPES.has(res.mimetype) &&
+      !res.headers["Content-Encoding"] &&
+      accept.includes("gzip")
+    ) {
       if (res.body.length >= 1024) {
         res.body = zlib.gzipSync(res.body, { level: 6 });
         res.headers["Content-Encoding"] = "gzip";
@@ -516,7 +533,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
       const url = new URL(inc.url ?? "/", "http://localhost");
       let p: string;
       try {
-        // WSGI PATH_INFO is percent-decoded (so %2F becomes "/")
+        // route on the percent-decoded path (so %2F becomes "/")
         p = decodeURIComponent(url.pathname);
       } catch {
         p = url.pathname;

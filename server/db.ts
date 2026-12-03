@@ -1,19 +1,20 @@
 /**
- * SQLite access. Same file, same schema as the Python/SQLAlchemy version:
- * tables are created with the DDL SQLAlchemy's create_all emitted, and the
- * PRAGMA user_version migration ladder is ported step for step.
+ * SQLite access. The schema predates the TypeScript server and must not change
+ * incompatibly: tables are created with the exact DDL the original SQLAlchemy
+ * setup emitted, and the PRAGMA user_version migration ladder only adds.
  */
-import Database from "better-sqlite3";
+
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeTeeColor } from "./num.js";
+import Database from "better-sqlite3";
+import { normalizeTeeColor, nth } from "./num.js";
 
 export type DB = Database.Database;
 
-// DDL exactly as SQLAlchemy create_all writes it (sqlite_master keeps the
-// text verbatim, so it stays byte-identical to a Python-created file).
-// Order = SQLAlchemy's dependency order.
-/** SQLAlchemy's CREATE TABLE layout: "\n\t" before each item, ", " after. */
+// DDL exactly as the original create_all wrote it (sqlite_master keeps the
+// text verbatim, so a fresh file stays byte-identical to an existing one).
+// Order = foreign-key dependency order.
+/** The original CREATE TABLE layout: "\n\t" before each item, ", " after. */
 function ddl(name: string, items: string[]): string {
   return `CREATE TABLE ${name} (\n\t${items.join(", \n\t")}\n)`;
 }
@@ -147,7 +148,7 @@ function log(msg: string): void {
   process.stderr.write(msg + "\n");
 }
 
-/** db.create_all(): create missing tables (and their indexes) only. */
+/** Create missing tables (and their indexes) only. */
 export function createAll(db: DB): void {
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
   db.transaction(() => {
@@ -204,7 +205,7 @@ function migrateV2(db: DB): void {
 
   // Dedupe courses by (user_id, name): keep the lowest id, move tee boxes it
   // lacks over from the duplicates, then drop the duplicates (and the tee
-  // boxes that were not moved — SQLAlchemy's delete-orphan cascade).
+  // boxes that were not moved — orphans are deleted).
   const dupes = db
     .prepare("SELECT user_id, name FROM courses GROUP BY user_id, name HAVING COUNT(*) > 1")
     .raw()
@@ -237,7 +238,7 @@ function migrateV2(db: DB): void {
 // Ordered ladder: index i migrates user_version i -> i+1. Steps must be
 // idempotent so a crash mid-step is safe to re-run.
 const MIGRATIONS = [migrateV1, migrateV2];
-export const SCHEMA_VERSION = MIGRATIONS.length;
+const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** Bring the file up to SCHEMA_VERSION; copy to galf.db.bak-v{N} first. */
 export function runMigrations(db: DB, dbPath?: string): number {
@@ -246,7 +247,7 @@ export function runMigrations(db: DB, dbPath?: string): number {
   const hasData = db.prepare("SELECT 1 FROM rounds LIMIT 1").get();
   if (dbPath && fs.existsSync(dbPath) && hasData) copyPreservingTimes(dbPath, `${dbPath}.bak-v${current}`);
   for (let v = current; v < SCHEMA_VERSION; v++) {
-    MIGRATIONS[v](db);
+    nth(MIGRATIONS, v)(db);
     db.pragma(`user_version = ${v + 1}`);
     log(`[galf] migrated schema to v${v + 1}`);
   }
@@ -273,7 +274,7 @@ export function openDatabase(dataPath: string): DB {
     log(`[galf] saved pre-TypeScript backup: ${preTs}`);
   }
   const db = new Database(dbPath);
-  // pysqlite/SQLAlchemy never enabled FK enforcement (there is no users row);
+  // The original setup never enabled FK enforcement (there is no users row);
   // better-sqlite3 turns it on by default.
   db.pragma("foreign_keys = OFF");
   createAll(db);

@@ -186,7 +186,7 @@ if [ -f "$DEST/docker-compose.yml" ] && ! cmp -s "$DEST/docker-compose.yml" "$ST
   diff -u "$DEST/docker-compose.yml" "$STAGE/docker-compose.yml" | sed 's/^/        /' >&2 || true
   grep -q ':/app' "$DEST/docker-compose.yml" && \
     warn "old compose bind-mounts :/app (would shadow the new image) — replacing it is required."
-  warn "port stays $PROD_PORT (prod); data stays in named volume galf-data; SECRET_KEY unused."
+  warn "port stays $PROD_PORT (prod); data stays in named volume galf-data."
 fi
 info "note: prod data = docker named volume galf-data (NOT DEST/data/galf.db, which is a stale May copy)."
 [ -f "$DEST/.env" ] && info "note: DEST/.env exists and is left untouched."
