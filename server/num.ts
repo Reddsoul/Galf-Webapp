@@ -16,13 +16,22 @@ export function roundTo(x: number, digits = 0): number {
   if (!Number.isFinite(x) || Math.abs(x) >= 1e21) return x;
   // toFixed(100) is the exact decimal expansion of the double for any value
   // this app produces (and correctly rounded at 100 places beyond that).
-  const [whole, frac] = Math.abs(x).toFixed(100).split(".");
+  const [whole = "", frac = ""] = Math.abs(x).toFixed(100).split(".");
   const rest = frac.slice(digits);
   let n = BigInt(whole + frac.slice(0, digits));
   const tie = /^50*$/.test(rest);
-  if (rest[0] > "5" || (rest[0] === "5" && (!tie || n % 2n === 1n))) n += 1n;
+  const first = rest.charAt(0);
+  if (first > "5" || (first === "5" && (!tie || n % 2n === 1n))) n += 1n;
   const v = Number(`${n}e-${digits}`);
   return x < 0 && v !== 0 ? -v : v;
+}
+
+/**
+ * `a[i]` for an index the caller already knows is in range (taken from the array's own keys,
+ * a bounds check, or a parallel array). Type-only: same runtime behaviour as `a[i]`.
+ */
+export function nth<T>(a: readonly T[], i: number): T {
+  return a[i] as T;
 }
 
 /** Arithmetic mean; callers round the result with `roundTo`. */
@@ -41,7 +50,7 @@ export function localStamp(withTime: boolean): string {
 
 /** "red" -> "Red", "DARK blue" -> "Dark blue" (first letter up, rest down). */
 export function capitalize(w: string): string {
-  return w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w;
+  return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
 }
 
 /** Canonical tee color: trimmed, single-spaced, each word capitalized ("dark blue" -> "Dark Blue"). */

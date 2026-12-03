@@ -1,5 +1,6 @@
 /** Scorecard export data. */
 import type { GolfBackend } from "./backend.js";
+import { nth } from "./num.js";
 import type { JsonObj, RoundDict } from "./types.js";
 import { roundHoleLayout, strokesPerHole } from "./whs.js";
 
@@ -22,10 +23,10 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   if (holeHcp && ch !== null && holes.length) {
     const given = strokesPerHole(
       ch,
-      holes.map((i) => holeHcp[i]),
+      holes.map((i) => nth(holeHcp, i)),
     );
     holes.forEach((i, k) => {
-      strokes[i] = given[k];
+      strokes[i] = nth(given, k);
     });
   }
   if (ch !== null && r.total_score !== null) netTotal = r.total_score - ch;

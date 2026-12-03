@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { normalizeTeeColor } from "./num.js";
+import { normalizeTeeColor, nth } from "./num.js";
 
 export type DB = Database.Database;
 
@@ -247,7 +247,7 @@ export function runMigrations(db: DB, dbPath?: string): number {
   const hasData = db.prepare("SELECT 1 FROM rounds LIMIT 1").get();
   if (dbPath && fs.existsSync(dbPath) && hasData) copyPreservingTimes(dbPath, `${dbPath}.bak-v${current}`);
   for (let v = current; v < SCHEMA_VERSION; v++) {
-    MIGRATIONS[v](db);
+    nth(MIGRATIONS, v)(db);
     db.pragma(`user_version = ${v + 1}`);
     log(`[galf] migrated schema to v${v + 1}`);
   }

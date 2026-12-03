@@ -1,6 +1,6 @@
 /** Domain logic: courses, rounds, handicap, stats, clubs, training. */
 import type { DB } from "./db.js";
-import { asText, localStamp, mean, normalizeTeeColor, roundTo } from "./num.js";
+import { asText, localStamp, mean, normalizeTeeColor, nth, roundTo } from "./num.js";
 import { generateScorecardData } from "./scorecard.js";
 import type {
   ClubDict,
@@ -173,6 +173,21 @@ function trainingToDict(s: any): TrainingDict {
 // GolfBackend
 // ---------------------------------------------------------------------------
 
+type RoundCounts = Record<
+  | "total"
+  | "serious"
+  | "solo"
+  | "scramble"
+  | "sim"
+  | "holes_18"
+  | "holes_9"
+  | "all_holes"
+  | "hc_18"
+  | "hc_9"
+  | "hc_holes",
+  number
+>;
+
 export class GolfBackend {
   private prefsCache: Record<string, any> | null = null;
 
@@ -310,7 +325,7 @@ export class GolfBackend {
         // whole number, optional sign and surrounding whitespace
         const m = /^\s*([+-]?\d+)\s*$/.exec(v);
         if (!m) throw missing;
-        iv = parseInt(m[1].replace(/_/g, ""), 10);
+        iv = parseInt((m[1] as string).replace(/_/g, ""), 10);
       }
       if (!(iv >= 1 && iv <= 18)) throw new ClientError(`Hole ${i + 1}: handicap must be 1-18`);
       vals.push(iv);
@@ -565,8 +580,8 @@ export class GolfBackend {
       const fronts = sortBy(front, (r) => r.date || "");
       const backs = sortBy(back, (r) => r.date || "");
       for (let i = 0; i < Math.min(fronts.length, backs.length); i++) {
-        const f = fronts[i];
-        const bk = backs[i];
+        const f = nth(fronts, i);
+        const bk = nth(backs, i);
         // If individual rating < 50 it's already a 9-hole rating (sum both
         // halves). If >= 50 it's the full 18-hole rating stored per half.
         const r = f.tee_rating!;
@@ -679,9 +694,9 @@ export class GolfBackend {
     const n = sorted.length;
     const lowest = (k: number) => mean(sorted.slice(0, k));
     let idx: number;
-    if (n === 3) idx = sorted[0] - 2.0;
-    else if (n === 4) idx = sorted[0] - 1.0;
-    else if (n === 5) idx = sorted[0];
+    if (n === 3) idx = nth(sorted, 0) - 2.0;
+    else if (n === 4) idx = nth(sorted, 0) - 1.0;
+    else if (n === 5) idx = nth(sorted, 0);
     else if (n === 6) idx = lowest(2) - 1.0;
     else if (n <= 8) idx = lowest(2);
     else if (n <= 11) idx = lowest(3);
@@ -696,8 +711,8 @@ export class GolfBackend {
 
   // --- aggregates ---
 
-  private roundSummaryCounts(rounds: RoundDict[]): Record<string, number> {
-    const c: Record<string, number> = {
+  private roundSummaryCounts(rounds: RoundDict[]): RoundCounts {
+    const c: RoundCounts = {
       total: 0,
       serious: 0,
       solo: 0,
@@ -740,7 +755,7 @@ export class GolfBackend {
     const full = candidates.filter((r) => r.holes_played === 18);
     if (full.length) candidates = full;
     const scoreVsPar = (r: RoundDict) => (r.total_score as number) - (r.par as number);
-    let best = candidates[0];
+    let best = nth(candidates, 0);
     for (const r of candidates.slice(1)) if (scoreVsPar(r) < scoreVsPar(best)) best = r;
     return best;
   }
@@ -890,7 +905,7 @@ export class GolfBackend {
 
       detailed.forEach((hole: JsonObj, holeIdx: number) => {
         if (holeIdx >= pars.length) return;
-        const par = pars[holeIdx];
+        const par = nth(pars, holeIdx);
         const parKey = par === 3 || par === 4 || par === 5 ? (`par${par}` as "par3" | "par4" | "par5") : null;
         const stg = get(hole, "strokes_to_green");
         const putts = get(hole, "putts");

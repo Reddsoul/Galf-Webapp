@@ -1,5 +1,5 @@
 /** WHS helpers: course handicap, stroke allocation, adjusted gross score, differentials. */
-import { roundTo } from "./num.js";
+import { nth, roundTo } from "./num.js";
 import type { CourseDict, RoundLike } from "./types.js";
 
 /**
@@ -36,7 +36,7 @@ export function courseHandicap(
 export function strokesPerHole(ch: number | null, hcps: number[]): number[] {
   const n = hcps.length;
   if (!n || ch === null) return new Array(n).fill(0);
-  const order = [...Array(n).keys()].sort((a, b) => hcps[a] - hcps[b]);
+  const order = [...Array(n).keys()].sort((a, b) => nth(hcps, a) - nth(hcps, b));
   const out = new Array(n).fill(0);
   if (ch >= 0) {
     const base = Math.floor(ch / n);
@@ -109,9 +109,9 @@ export function adjustedGross(
   const scores = r.scores as unknown[];
   let caps: number[];
   if (index === null) {
-    caps = holes.map((i) => pars[i] + 5);
+    caps = holes.map((i) => nth(pars, i) + 5);
   } else {
-    const par = holes.reduce((s, i) => s + pars[i], 0);
+    const par = holes.reduce((s, i) => s + nth(pars, i), 0);
     const ch = courseHandicap(
       index,
       r.tee_slope,
@@ -121,21 +121,21 @@ export function adjustedGross(
       pars.reduce((a, b) => a + b, 0),
     );
     if (ch === null) {
-      caps = holes.map((i) => pars[i] + 5);
+      caps = holes.map((i) => nth(pars, i) + 5);
     } else if (hcp) {
       const given = strokesPerHole(
         ch,
-        holes.map((i) => hcp[i]),
+        holes.map((i) => nth(hcp, i)),
       );
-      caps = holes.map((i, k) => pars[i] + 2 + given[k]);
+      caps = holes.map((i, k) => nth(pars, i) + 2 + nth(given, k));
     } else {
       const even = ch > 0 ? Math.ceil(ch / holes.length) : 0;
-      caps = holes.map((i) => pars[i] + 2 + even);
+      caps = holes.map((i) => nth(pars, i) + 2 + even);
     }
   }
   let excess = 0;
   holes.forEach((i, k) => {
-    excess += Math.max(0, (scores[i] as number) - caps[k]);
+    excess += Math.max(0, (scores[i] as number) - nth(caps, k));
   });
   return total - excess;
 }

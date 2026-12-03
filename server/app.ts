@@ -37,7 +37,7 @@ class Res {
     this.headers["Content-Type"] = contentType;
   }
   get mimetype(): string {
-    return this.headers["Content-Type"].split(";")[0].trim();
+    return (this.headers["Content-Type"] as string).split(";")[0]?.trim() ?? "";
   }
 }
 
@@ -78,10 +78,7 @@ class Req {
 
   /** request.get_json(silent=True) must be a dict, else 400. */
   jsonBody(): JsonObj {
-    const ct = String(this.headers["content-type"] ?? "")
-      .split(";")[0]
-      .trim()
-      .toLowerCase();
+    const ct = (String(this.headers["content-type"] ?? "").split(";")[0] ?? "").trim().toLowerCase();
     const isJson = ct === "application/json" || (ct.startsWith("application/") && ct.endsWith("+json"));
     let data: unknown = null;
     if (isJson) {
@@ -121,7 +118,8 @@ function parseLenientJson(text: string): unknown {
 // path with the wrong method is a 405)
 // ---------------------------------------------------------------------------
 
-type Handler = (req: Req, params: Record<string, string>) => Res | Promise<Res>;
+type Params = Record<"name" | "filename" | "round_id" | "session_id", string>;
+type Handler = (req: Req, params: Params) => Res | Promise<Res>;
 interface Route {
   re: RegExp;
   keys: string[];
@@ -162,7 +160,7 @@ class Router {
     this.routes.push({ re, keys, methods: m, handler, weight });
     this.routes.sort((a, b) => b.weight - a.weight);
   }
-  match(method: string, p: string): { handler: Handler; params: Record<string, string> } | "405" | null {
+  match(method: string, p: string): { handler: Handler; params: Params } | "405" | null {
     let pathMatched = false;
     for (const r of this.routes) {
       const m = r.re.exec(p);
@@ -172,8 +170,8 @@ class Router {
         continue;
       }
       const params: Record<string, string> = {};
-      r.keys.forEach((k, i) => (params[k] = m[i + 1]));
-      return { handler: r.handler, params };
+      r.keys.forEach((k, i) => (params[k] = m[i + 1] as string));
+      return { handler: r.handler, params: params as Params };
     }
     return pathMatched ? "405" : null;
   }
@@ -257,7 +255,7 @@ function clientScript(appDir: string) {
     mtimeMs,
     send(req: Req): Res {
       const { mtimeMs: m, body } = get();
-      return sendBody(req, () => body, m, body.length, MIME[".js"], "app.js");
+      return sendBody(req, () => body, m, body.length, MIME[".js"] as string, "app.js");
     },
   };
 }
