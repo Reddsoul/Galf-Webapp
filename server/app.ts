@@ -12,8 +12,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { ClientError, GolfBackend, SETTINGS_KEYS, truthy } from "./backend.js";
 import type { DB } from "./db.js";
-import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
 import { asText } from "./num.js";
+import { ImageError, LLMError, LLMScorecardOCR } from "./ocr-llm.js";
 import { generateScorecardData } from "./scorecard.js";
 import type { JsonObj } from "./types.js";
 

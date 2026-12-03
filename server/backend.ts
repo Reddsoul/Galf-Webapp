@@ -1,7 +1,6 @@
 /** Domain logic: courses, rounds, handicap, stats, clubs, training. */
 import type { DB } from "./db.js";
 import { asText, localStamp, mean, normalizeTeeColor, roundTo } from "./num.js";
-import { adjustedGross, courseHandicap, differential } from "./whs.js";
 import { generateScorecardData } from "./scorecard.js";
 import type {
   ClubDict,
@@ -13,6 +12,7 @@ import type {
   TeeBoxDict,
   TrainingDict,
 } from "./types.js";
+import { adjustedGross, courseHandicap, differential } from "./whs.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -78,7 +78,7 @@ export function truthy(v: unknown): boolean {
 
 /** o[key], or `def` when the key is absent (a present null stays null). */
 export function get(o: JsonObj, key: string, def: unknown = null): any {
-  return Object.prototype.hasOwnProperty.call(o, key) ? o[key] : def;
+  return Object.hasOwn(o, key) ? o[key] : def;
 }
 
 function isDict(v: unknown): v is JsonObj {

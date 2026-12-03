@@ -39,7 +39,7 @@ export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonO
   const putts = scores.map((_, i) => {
     if (i >= detailed.length) return null;
     const h = detailed[i] || {};
-    return Object.prototype.hasOwnProperty.call(h, "putts") ? h.putts : null;
+    return Object.hasOwn(h, "putts") ? h.putts : null;
   });
   const diff = (r.total_score as number) - (r.par as number);
   const diffStr = diff > 0 ? `+${diff}` : diff === 0 ? "E" : String(diff);

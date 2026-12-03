@@ -3,9 +3,10 @@
  * tables are created with the DDL SQLAlchemy's create_all emitted, and the
  * PRAGMA user_version migration ladder is ported step for step.
  */
-import Database from "better-sqlite3";
+
 import fs from "node:fs";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { normalizeTeeColor } from "./num.js";
 
 export type DB = Database.Database;

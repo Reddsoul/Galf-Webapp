@@ -721,6 +721,7 @@ async function renderHome() {
 /* ================================================================
    ROUNDS — _show_rounds_page
    ================================================================ */
+// biome-ignore lint/style/useConst: reassigned from inline onclick strings (invisible to the linter)
 let roundsFilter = "all";
 let _practiceSessionsCache = null;
 async function renderRounds() {
@@ -782,7 +783,7 @@ async function renderRounds() {
   if (roundsFilter === "all") _practiceSessionsCache = practiceSessions;
 
   // Merge rounds + practice sessions into one date-sorted list for "all"
-  let items = [];
+  const items = [];
   for (const rd of rounds) items.push({ _type: "round", _date: (rd.date || "").substring(0, 10), ...rd });
   for (const ts of practiceSessions) items.push({ _type: "practice", _date: (ts.date || "").substring(0, 10), ...ts });
   items.sort((a, b) => b._date.localeCompare(a._date));
@@ -1670,7 +1671,7 @@ function handleStreak(idx, val) {
   T.drillStates[idx].result = val;
   T.drillStates[idx].completed = !!val;
   const circle = document.getElementById(`circle-${idx}`);
-  if (circle) circle.className = `drill-circle${!!val ? " done" : ""}`;
+  if (circle) circle.className = `drill-circle${val ? " done" : ""}`;
   _updateDrillCounter();
 }
 
@@ -2194,7 +2195,7 @@ function csBuildListHtml(q) {
   if (S.csClub != null) {
     const g = clubs.find((x) => x.club === S.csClub);
     const locked = !!S.logEditSnap;
-    let html = `<div class="cs-club-head">
+    const html = `<div class="cs-club-head">
       ${locked ? "" : '<button class="cs-back" onclick="csBackToClubs()">‹ Clubs</button>'}
       <div class="cs-club-head-name">${esc(S.csClub || "Other")} ${homeBadge(S.csClub)}</div>
       ${locked ? '<div class="cs-club-head-sub">Locked to this club mid-round</div>' : ""}
@@ -3645,7 +3646,7 @@ function parseColor(css) {
 function wcagLuminance(r, g, b) {
   const lin = (x) => {
     x /= 255;
-    return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
   };
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
@@ -4225,6 +4226,7 @@ async function saveCourse() {
 /* ================================================================
    STATISTICS — redesigned
    ================================================================ */
+// biome-ignore lint/style/useConst: reassigned from inline onclick strings (invisible to the linter)
 let statsTab = "overview";
 
 // Shared stats data cached for the lifetime of one "visit" to the stats view.
@@ -4539,8 +4541,7 @@ async function renderStats() {
       }
     `;
   } else if (statsTab === "perf") {
-
-  /* ---- PERFORMANCE ---- */
+    /* ---- PERFORMANCE ---- */
     // Always fetch training sessions for the practice section
     const trainingSessions = await GET("/api/training");
 
@@ -4653,8 +4654,7 @@ async function renderStats() {
       `;
     }
   } else if (statsTab === "clubs") {
-
-  /* ---- CLUBS ---- */
+    /* ---- CLUBS ---- */
     const analytics = cachedAnalytics;
     const usageMap = {};
     const totalShots = analytics.total_shots || 0;
@@ -4675,7 +4675,7 @@ async function renderStats() {
       if (!oa && ob) return -1;
       return 0;
     };
-    let sorted = [...S.clubs];
+    const sorted = [...S.clubs];
     if (totalShots > 0) {
       sorted.sort(
         (a, b) =>
@@ -4822,8 +4822,7 @@ async function renderStats() {
 
     body = `${bagHtml}${addSection}`;
   } else if (statsTab === "analysis") {
-
-  /* ---- ANALYSIS ---- */
+    /* ---- ANALYSIS ---- */
     const trainingSessions = await GET("/api/training");
 
     // Map each leak area → practice category + specific drills
