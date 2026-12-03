@@ -87,3 +87,28 @@ export interface TrainingDict {
   notes: string;
   duration_minutes: number | null;
 }
+
+/** One row of the score-differential list (getScoreDifferentials). */
+export interface DifferentialRow {
+  diff: number;
+  course: string | null;
+  score: number | null;
+  ags: number;
+  holes: 18;
+  date: string;
+}
+
+/** What is missing before a Handicap Index exists. */
+export interface HandicapProgress {
+  eligible: number;
+  needed: number;
+  unpaired_9: number;
+  provisional: number | null;
+  sims_excluded: boolean;
+}
+
+export interface HandicapResult {
+  index: number | null;
+  progress: HandicapProgress;
+  differentials: DifferentialRow[];
+}

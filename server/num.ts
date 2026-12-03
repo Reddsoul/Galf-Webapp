@@ -1,3 +1,5 @@
+import type { JsonObj } from "./types.js";
+
 /**
  * Number and text helpers shared by the server.
  *
@@ -68,4 +70,28 @@ export function asText(v: unknown): string {
   if (typeof v === "string") return v;
   if (v === undefined) return "";
   return JSON.stringify(v);
+}
+
+/** "Has a value": false for null, false, 0, "", [] and {}. */
+export function truthy(v: unknown): boolean {
+  if (v === null || v === undefined || v === false || v === "") return false;
+  if (typeof v === "number") return v !== 0;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v as object).length > 0;
+  return true;
+}
+
+/** o[key], or `def` when the key is absent (a present null stays null). */
+export function get(o: JsonObj, key: string, def: unknown = null): any {
+  return Object.hasOwn(o, key) ? o[key] : def;
+}
+
+/** Stable sort by key (equal keys keep their order, also when descending). */
+export function sortBy<T>(arr: T[], key: (x: T) => string | number, descending = false): T[] {
+  const dir = descending ? -1 : 1;
+  return [...arr].sort((a, c) => {
+    const ka = key(a);
+    const kc = key(c);
+    return ka < kc ? -dir : ka > kc ? dir : 0;
+  });
 }

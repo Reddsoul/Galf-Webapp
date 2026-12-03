@@ -1,18 +1,19 @@
 /** Domain logic: courses, rounds, handicap, stats, clubs, training. */
 import type { DB } from "./db.js";
-import { asText, localStamp, mean, normalizeTeeColor, nth, roundTo } from "./num.js";
+import { asText, get, localStamp, mean, normalizeTeeColor, nth, roundTo, sortBy, truthy } from "./num.js";
 import { generateScorecardData } from "./scorecard.js";
 import type {
   ClubDict,
   CourseDict,
-  Entry18,
+  DifferentialRow,
+  HandicapProgress,
+  HandicapResult,
   JsonObj,
-  PairedRound,
   RoundDict,
   TeeBoxDict,
   TrainingDict,
 } from "./types.js";
-import { adjustedGross, courseHandicap, differential } from "./whs.js";
+import { countsTowardHandicap, courseHandicap, handicap } from "./whs.js";
 
 // Club categories for analytics (category is the only field used)
 const CLUB_CATEGORIES: Record<string, string> = {
@@ -61,23 +62,11 @@ export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
 /** Error the HTTP layer turns into a 400. */
 export class ClientError extends Error {}
 
+export { get, truthy };
+
 // ---------------------------------------------------------------------------
 // JSON value helpers
 // ---------------------------------------------------------------------------
-
-/** "Has a value": false for null, false, 0, "", [] and {}. */
-export function truthy(v: unknown): boolean {
-  if (v === null || v === undefined || v === false || v === "") return false;
-  if (typeof v === "number") return v !== 0;
-  if (Array.isArray(v)) return v.length > 0;
-  if (typeof v === "object") return Object.keys(v as object).length > 0;
-  return true;
-}
-
-/** o[key], or `def` when the key is absent (a present null stays null). */
-export function get(o: JsonObj, key: string, def: unknown = null): any {
-  return Object.hasOwn(o, key) ? o[key] : def;
-}
 
 function isDict(v: unknown): v is JsonObj {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -106,16 +95,6 @@ function jsonCol(v: unknown): string | null {
 
 function boolCol(v: unknown): boolean | null {
   return v === null || v === undefined ? null : Boolean(v);
-}
-
-/** Stable sort by key (equal keys keep their order, also when descending). */
-function sortBy<T>(arr: T[], key: (x: T) => string | number, descending = false): T[] {
-  const dir = descending ? -1 : 1;
-  return [...arr].sort((a, c) => {
-    const ka = key(a);
-    const kc = key(c);
-    return ka < kc ? -dir : ka > kc ? dir : 0;
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -561,152 +540,27 @@ export class GolfBackend {
 
   // --- handicap ---
 
-  private countsTowardHandicap(r: RoundDict): boolean {
-    return r.round_type === "solo" && !!r.is_serious && (truthy(this.userPrefs.sim_in_handicap) || !r.is_sim);
-  }
-
-  /** Pair front_9 + back_9 from same course+tee into virtual 18-hole entries. */
-  private pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
-    const buckets = new Map<string, { key: [string | null, string | null]; front: RoundDict[]; back: RoundDict[] }>();
-    for (const r of rounds9) {
-      const choice = r.holes_choice;
-      if (choice !== "front_9" && choice !== "back_9") continue;
-      const k = JSON.stringify([r.course_name, r.tee_color]);
-      if (!buckets.has(k)) buckets.set(k, { key: [r.course_name, r.tee_color], front: [], back: [] });
-      buckets.get(k)![choice === "front_9" ? "front" : "back"].push(r);
-    }
-    const paired: PairedRound[] = [];
-    for (const { key, front, back } of buckets.values()) {
-      const fronts = sortBy(front, (r) => r.date || "");
-      const backs = sortBy(back, (r) => r.date || "");
-      for (let i = 0; i < Math.min(fronts.length, backs.length); i++) {
-        const f = nth(fronts, i);
-        const bk = nth(backs, i);
-        // If individual rating < 50 it's already a 9-hole rating (sum both
-        // halves). If >= 50 it's the full 18-hole rating stored per half.
-        const r = f.tee_rating!;
-        const combined = r < 50 ? r + bk.tee_rating! : r;
-        const fd = f.date || "";
-        const bd = bk.date || "";
-        paired.push({
-          course_name: key[0],
-          tee_color: key[1],
-          total_score: f.total_score! + bk.total_score!,
-          tee_rating: combined,
-          tee_slope: f.tee_slope,
-          holes_played: 18,
-          date: fd >= bd ? fd : bd,
-          _paired: true,
-          _front: f,
-          _back: bk,
-        });
-      }
-    }
-    return paired;
-  }
-
-  /** Solo, serious rounds with a usable rating/slope (sim only if opted in). */
-  private eligibleRounds(all: RoundDict[]): RoundDict[] {
-    return all.filter(
-      (r) =>
-        this.countsTowardHandicap(r) &&
-        (r.holes_played === 9 || r.holes_played === 18) &&
-        r.tee_rating !== null &&
-        !!r.tee_slope &&
-        Number.isInteger(r.total_score),
+  private courseDicts(): CourseDict[] {
+    return (this.db.prepare("SELECT * FROM courses WHERE user_id = ?").all(this.userId) as any[]).map((c) =>
+      this.courseToDict(c),
     );
   }
 
-  /**
-   * Eligible rounds as 18-hole entries, oldest first. 9-hole halves are paired
-   * into virtual 18s BEFORE any windowing so a front-9 never loses its back-9
-   * partner to the 20-round cut.
-   */
-  private handicapEligible18s(all: RoundDict[]): Entry18[] {
-    const eligible = this.eligibleRounds(all);
-    const r18 = eligible.filter((r) => r.holes_played === 18);
-    const r9 = eligible.filter((r) => r.holes_played === 9);
-    const all18: Entry18[] = [...r18, ...this.pairNineHoles(r9)];
-    return sortBy(all18, (r) => r.date || "");
-  }
-
-  private courseMap(): Map<string, CourseDict> {
-    return new Map(this.getCourses().map((c) => [c.name, c]));
-  }
-
-  /**
-   * Walk eligible 18s oldest first. Each round's adjusted gross score uses the
-   * index as it stood before that round (par + 5 cap until one exists).
-   */
-  private differentialSeries(all: RoundDict[]): { entry: Entry18; ags: number; diff: number }[] {
-    const courses = this.courseMap();
-    const series: { entry: Entry18; ags: number; diff: number }[] = [];
-    const diffs: number[] = [];
-    const courseOf = (n: string | null) => (n === null ? undefined : courses.get(n));
-    for (const r of this.handicapEligible18s(all)) {
-      const recent = diffs.slice(-20);
-      const index = recent.length >= 3 ? this.applyHandicapTable([...recent].sort((a, c) => a - c)) : null;
-      let ags: number;
-      if ("_paired" in r) {
-        ags = [r._front, r._back].reduce((s, h) => s + adjustedGross(h, index, courseOf(h.course_name))!, 0);
-      } else {
-        ags = adjustedGross(r, index, courseOf(r.course_name))!;
-      }
-      const diff = differential(ags, r.tee_rating, r.tee_slope);
-      if (diff === null) continue;
-      diffs.push(diff);
-      series.push({ entry: r, ags, diff });
-    }
-    return series;
+  private handicapOf(rounds: RoundDict[], courses: CourseDict[] = this.courseDicts()): HandicapResult {
+    return handicap(rounds, courses, { simInHandicap: truthy(this.userPrefs.sim_in_handicap) });
   }
 
   calculateHandicapIndex(rounds?: RoundDict[]): number | null {
-    const all = rounds ?? this.getRounds();
-    // WHS: last 20 differentials (a paired 9+9 counts as one)
-    const diffs = this.differentialSeries(all)
-      .slice(-20)
-      .map((x) => x.diff);
-    if (diffs.length < 3) return null;
-    return this.applyHandicapTable(diffs.sort((a, c) => a - c));
+    return this.handicapOf(rounds ?? this.getRounds()).index;
   }
 
   /** What's missing before an index exists, for the home/stats hero. */
-  handicapProgress(rounds?: RoundDict[]): JsonObj {
-    const all = rounds ?? this.getRounds();
-    const series = this.differentialSeries(all);
-    const n = series.length;
-    const nines = this.eligibleRounds(all).filter((r) => r.holes_played === 9);
-    const paired = series.filter((x) => "_paired" in x.entry).length;
-    const simsExcluded =
-      !truthy(this.userPrefs.sim_in_handicap) && all.some((r) => r.is_sim && r.is_serious && r.round_type === "solo");
-    let provisional: number | null = null;
-    if (n >= 1 && n <= 2) provisional = roundTo(Math.min(...series.map((x) => x.diff)) - 2.0, 1);
-    return {
-      eligible: n,
-      needed: Math.max(0, 3 - n),
-      unpaired_9: nines.length - 2 * paired,
-      provisional,
-      sims_excluded: simsExcluded,
-    };
+  handicapProgress(rounds?: RoundDict[]): HandicapProgress {
+    return this.handicapOf(rounds ?? this.getRounds()).progress;
   }
 
-  private applyHandicapTable(sorted: number[]): number {
-    const n = sorted.length;
-    const lowest = (k: number) => mean(sorted.slice(0, k));
-    let idx: number;
-    if (n === 3) idx = nth(sorted, 0) - 2.0;
-    else if (n === 4) idx = nth(sorted, 0) - 1.0;
-    else if (n === 5) idx = nth(sorted, 0);
-    else if (n === 6) idx = lowest(2) - 1.0;
-    else if (n <= 8) idx = lowest(2);
-    else if (n <= 11) idx = lowest(3);
-    else if (n <= 14) idx = lowest(4);
-    else if (n <= 16) idx = lowest(5);
-    else if (n <= 18) idx = lowest(6);
-    else if (n === 19) idx = lowest(7);
-    else idx = lowest(8);
-    // WHS (2020+): no 0.96 "bonus for excellence" multiplier
-    return roundTo(idx, 1);
+  getScoreDifferentials(rounds?: RoundDict[]): DifferentialRow[] {
+    return this.handicapOf(rounds ?? this.getRounds()).differentials;
   }
 
   // --- aggregates ---
@@ -735,7 +589,7 @@ export class GolfBackend {
       if (r.round_type === "scramble") c.scramble += 1;
       if (holes === 18) c.holes_18 += 1;
       else if (holes === 9) c.holes_9 += 1;
-      if (this.countsTowardHandicap(r)) {
+      if (countsTowardHandicap(r, truthy(this.userPrefs.sim_in_handicap))) {
         c.hc_holes += holes;
         if (holes === 18) c.hc_18 += 1;
         else if (holes === 9) c.hc_9 += 1;
@@ -758,23 +612,6 @@ export class GolfBackend {
     let best = nth(candidates, 0);
     for (const r of candidates.slice(1)) if (scoreVsPar(r) < scoreVsPar(best)) best = r;
     return best;
-  }
-
-  getScoreDifferentials(rounds?: RoundDict[]): JsonObj[] {
-    const out = this.differentialSeries(rounds ?? this.getRounds()).map((x) => {
-      const r = x.entry;
-      const label =
-        "_paired" in r ? `${r.course_name} (F9 ${r._front.total_score} + B9 ${r._back.total_score})` : r.course_name;
-      return {
-        diff: x.diff,
-        course: label,
-        score: r.total_score,
-        ags: x.ags,
-        holes: 18,
-        date: r.date || "N/A",
-      };
-    });
-    return sortBy(out, (x) => x.diff);
   }
 
   // --- clubs ---
@@ -892,7 +729,7 @@ export class GolfBackend {
       detailed_rounds: 0,
     };
 
-    const courseByName = this.courseMap();
+    const courseByName = new Map(this.courseDicts().map((c) => [c.name, c]));
 
     for (const rd of this.getRounds()) {
       if (!truthy(rd.detailed_stats)) continue;
@@ -1094,12 +931,13 @@ export class GolfBackend {
 
   getHomeBundle(): JsonObj {
     const rounds = this.getRounds();
+    const hc = this.handicapOf(rounds);
     const best = this.getBestRound(false, rounds);
     const bestSim = this.getBestRound(true, rounds);
     return {
       stats: this.getStatistics(rounds),
-      handicap_index: this.calculateHandicapIndex(rounds),
-      handicap_progress: this.handicapProgress(rounds),
+      handicap_index: hc.index,
+      handicap_progress: hc.progress,
       best: best ?? {},
       best_sim: bestSim ?? {},
       best_scorecard: best ? generateScorecardData(this, best) : null,
@@ -1113,14 +951,15 @@ export class GolfBackend {
 
   getStatsBundle(): JsonObj {
     const rounds = this.getRounds();
+    const hc = this.handicapOf(rounds);
     const best = this.getBestRound(false, rounds);
     return {
       stats: this.getStatistics(rounds),
-      handicap_index: this.calculateHandicapIndex(rounds),
-      handicap_progress: this.handicapProgress(rounds),
+      handicap_index: hc.index,
+      handicap_progress: hc.progress,
       advanced: this.getAdvancedStatistics(),
       leaks: this.getStrokeLeakAnalysis(),
-      differentials: this.getScoreDifferentials(rounds),
+      differentials: hc.differentials,
       best: best ?? {},
       club_analytics: this.getClubAnalytics(),
     };
