@@ -408,7 +408,7 @@ export function createApp({ appDir, db }: AppOptions): http.Server {
   });
   router.add(["GET"], "/api/rounds/<int:round_id>/scorecard", (_req, { round_id }) => {
     const r = backend.getRoundById(parseInt(round_id, 10));
-    if (r) return json(generateScorecardData(backend, r));
+    if (r) return json(generateScorecardData(r, backend.getCourseByName(r.course_name)));
     return json({ error: "Not found" }, 404);
   });
 

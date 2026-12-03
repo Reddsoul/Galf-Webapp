@@ -1,14 +1,12 @@
 /** Scorecard export data. */
-import type { GolfBackend } from "./backend.js";
 import { nth } from "./num.js";
-import type { JsonObj, RoundDict } from "./types.js";
+import type { CourseDict, JsonObj, RoundDict } from "./types.js";
 import { roundHoleLayout, strokesPerHole } from "./whs.js";
 
 const sum = (a: any[]) => a.reduce((s: number, v: number | null) => s + (v ?? 0), 0);
 const nonEmpty = (a: unknown) => Array.isArray(a) && a.length > 0;
 
-export function generateScorecardData(backend: GolfBackend, r: RoundDict): JsonObj {
-  const course = backend.getCourseByName(r.course_name);
+export function generateScorecardData(r: RoundDict, course: CourseDict | null): JsonObj {
   const scores: any[] = r.scores;
   const pars: number[] = nonEmpty(r.pars)
     ? r.pars!
