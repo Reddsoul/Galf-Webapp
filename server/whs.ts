@@ -75,6 +75,11 @@ function isNumberScore(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
+/** Pars of a round: its own snapshot, else the course row's (empty when neither exists). */
+export function roundPars(r: RoundLike, course: CourseDict | null | undefined): number[] {
+  return truthyList(r.pars) ? r.pars : truthyList(course?.pars) ? course!.pars : [];
+}
+
 /**
  * (played hole indexes, pars, hole_hcp) for a round. Prefers the round's own
  * snapshot; falls back to the course row for rounds saved before it.
@@ -84,7 +89,7 @@ export function roundHoleLayout(
   r: RoundLike,
   course: CourseDict | null | undefined,
 ): [number[], number[], number[] | null] {
-  const pars: number[] = truthyList(r.pars) ? r.pars : truthyList(course?.pars) ? course!.pars : [];
+  const pars = roundPars(r, course);
   let hcp: number[] | null = truthyList(r.hole_hcp)
     ? r.hole_hcp
     : truthyList(course?.hole_hcp)

@@ -108,8 +108,30 @@ describe("advancedStats", () => {
     expect(a.club_usage).toEqual({ Driver: 2, "7 Iron": 1 });
   });
 
-  it("skips rounds without detailed stats or without a course row", () => {
-    const a = advancedStats([round([]), round([{ putts: 2 }], { course_name: "Gone" })], [course]);
+  it("skips rounds without detailed stats", () => {
+    expect(advancedStats([round([])], [course]).total_holes_with_putts).toBe(0);
+  });
+
+  it("takes pars from the round's snapshot, not the current course row", () => {
+    // Snapshot par 4; the course was later edited to par 3. stg 2 is a GIR on par 4 only.
+    const edited: CourseDict = { ...course, pars: [3] };
+    const a = advancedStats([round([{ strokes_to_green: 2 }], { pars: [4] })], [edited]);
+    expect(a.gir_par4).toBe(100);
+    expect(a.gir_par3).toBeNull();
+  });
+
+  it("counts a round whose course was deleted when it has a pars snapshot", () => {
+    const a = advancedStats([round([{ putts: 2 }], { course_name: "Gone" })], []);
+    expect(a.total_holes_with_putts).toBe(1);
+  });
+
+  it("falls back to the course pars for rounds saved before the snapshot", () => {
+    const a = advancedStats([round([{ strokes_to_green: 2 }], { pars: null })], [course]);
+    expect(a.gir_par4).toBe(100);
+  });
+
+  it("skips a round with neither a snapshot nor a course", () => {
+    const a = advancedStats([round([{ putts: 2 }], { pars: null, course_name: "Gone" })], []);
     expect(a.total_holes_with_putts).toBe(0);
   });
 

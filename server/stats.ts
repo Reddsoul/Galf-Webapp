@@ -1,7 +1,7 @@
 /** Statistics: round summary, advanced (GIR / putting / scramble), club usage, stroke leaks. Pure: rounds in, numbers out. */
 import { get, mean, nth, roundTo, sortBy, truthy } from "./num.js";
 import type { CourseDict, JsonObj, RoundDict } from "./types.js";
-import { countsTowardHandicap } from "./whs.js";
+import { countsTowardHandicap, roundPars } from "./whs.js";
 
 // Club categories for analytics (category is the only field used)
 const CLUB_CATEGORIES: Record<string, string> = {
@@ -134,9 +134,9 @@ export function advancedStats(rounds: RoundDict[], courses: CourseDict[]): JsonO
   for (const rd of rounds) {
     if (!truthy(rd.detailed_stats)) continue;
     const course = rd.course_name === null ? undefined : courseByName.get(rd.course_name);
-    if (!course) continue;
     const isSim = rd.is_sim;
-    const pars = course.pars;
+    const pars = roundPars(rd, course);
+    if (!pars.length) continue;
     const detailed = rd.detailed_stats;
     stats.detailed_rounds += 1;
 

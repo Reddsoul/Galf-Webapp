@@ -16,7 +16,7 @@ import type {
 } from "./types.js";
 import { courseHandicap, handicap } from "./whs.js";
 
-const STATS_CACHE_VERSION = 4;
+const STATS_CACHE_VERSION = 5;
 
 // Defaults for the settings bag; unknown keys sent by the client are ignored.
 const DEFAULT_SETTINGS: Record<string, unknown> = {
