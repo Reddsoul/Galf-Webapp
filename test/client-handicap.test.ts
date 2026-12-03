@@ -10,11 +10,15 @@ import { courseHandicap, strokesPerHole } from "../server/whs.js";
 // copy of the WHS math provably equal to server/whs.ts until the client is
 // split into ES modules and can import the real thing.
 const src = fs.readFileSync(path.join(import.meta.dirname, "../client/app.ts"), "utf8");
-const block = stripTypeScriptTypes(src, { mode: "strip" })
-  .split("// @pure-begin handicap")[1]
-  ?.split("// @pure-end handicap")[0];
-if (!block) throw new Error("pure handicap block not found in client/app.ts");
-const client = new Function(`${block}\nreturn { roundTo, courseHandicapJs, strokesPerHoleJs };`)() as {
+const js = stripTypeScriptTypes(src, { mode: "strip" });
+const block = (name: string): string => {
+  const b = js.split(`// @pure-begin ${name}`)[1]?.split(`// @pure-end ${name}`)[0];
+  if (!b) throw new Error(`pure ${name} block not found in client/app.ts`);
+  return b;
+};
+const client = new Function(
+  `${block("handicap")}\n${block("partials")}\nreturn { roundTo, courseHandicapJs, strokesPerHoleJs, autoFillPartials };`,
+)() as {
   roundTo: (x: number, digits?: number) => number;
   courseHandicapJs: (
     index: number | null,
@@ -24,6 +28,7 @@ const client = new Function(`${block}\nreturn { roundTo, courseHandicapJs, strok
     fullPar: number,
   ) => number | null;
   strokesPerHoleJs: (ch: number | null, hcps: number[]) => number[];
+  autoFillPartials: (clubName: string, fullDist: number) => Record<string, number>;
 };
 
 const cases = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures/rounding-cases.json"), "utf8"));
@@ -82,5 +87,24 @@ describe("client strokesPerHoleJs", () => {
     }
     expect(client.strokesPerHoleJs(null, eighteen)).toEqual(strokesPerHole(null, eighteen));
     expect(roundTo(0)).toBe(0);
+  });
+});
+
+describe("client autoFillPartials", () => {
+  it("rounds stored partial distances half to even", () => {
+    // 150 * 0.95 = 142.5 -> 142 (Math.round: 143); 150 * 0.75 = 112.5 -> 112 (Math.round: 113)
+    expect(client.autoFillPartials("7 Iron", 150)).toEqual({ "3/4": 142, "1/2": 112, "1/4": 75 });
+    // wedges: 150 * 0.9 = 135, 150 * 0.7 = 105, 150 * 0.45 = 67.5 -> 68 (even)
+    expect(client.autoFillPartials("PW", 150)).toEqual({ "3/4": 135, "1/2": 105, "1/4": 68 });
+  });
+
+  it("matches server roundTo for every full distance", () => {
+    for (let d = 1; d <= 400; d++) {
+      expect(client.autoFillPartials("7 Iron", d)).toEqual({
+        "3/4": roundTo(d * 0.95),
+        "1/2": roundTo(d * 0.75),
+        "1/4": roundTo(d * 0.5),
+      });
+    }
   });
 });

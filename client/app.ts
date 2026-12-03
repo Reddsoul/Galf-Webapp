@@ -4975,6 +4975,7 @@ function clubToggle(name) {
   renderStats();
 }
 
+// @pure-begin partials
 // Auto-calculate partial swing distances based on full swing
 function autoFillPartials(clubName, fullDist) {
   let p34Pct = 0.95,
@@ -4993,11 +4994,12 @@ function autoFillPartials(clubName, fullDist) {
     p14Pct = 0.45;
   }
   return {
-    "3/4": Math.round(fullDist * p34Pct),
-    "1/2": Math.round(fullDist * p12Pct),
-    "1/4": Math.round(fullDist * p14Pct),
+    "3/4": roundTo(fullDist * p34Pct),
+    "1/2": roundTo(fullDist * p12Pct),
+    "1/4": roundTo(fullDist * p14Pct),
   };
 }
+// @pure-end partials
 
 async function clubSave(origName) {
   const dist = parseInt(((document.getElementById("club-edit-dist") || {}) as HTMLInputElement).value);
