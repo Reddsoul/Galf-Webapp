@@ -203,10 +203,14 @@ function pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
     for (let i = 0; i < Math.min(fronts.length, backs.length); i++) {
       const f = nth(fronts, i);
       const bk = nth(backs, i);
-      // If individual rating < 50 it's already a 9-hole rating (sum both
-      // halves). If >= 50 it's the full 18-hole rating stored per half.
-      const r = f.tee_rating!;
-      const combined = r < 50 ? r + bk.tee_rating! : r;
+      // A rating < 50 is a 9-hole rating (halves sum); >= 50 is the full
+      // 18-hole rating stored per half. Older rounds hold the first kind,
+      // newer ones the second, so a pair can mix them: use the 18-hole
+      // rating then. Summing 9-hole + 18-hole gave a ~105 rating and a
+      // negative differential.
+      const rf = f.tee_rating!;
+      const rb = bk.tee_rating!;
+      const combined = rf >= 50 ? rf : rb >= 50 ? rb : rf + rb;
       const fd = f.date || "";
       const bd = bk.date || "";
       paired.push({
@@ -234,7 +238,8 @@ function eligibleRounds(all: RoundDict[], simInHandicap: boolean): RoundDict[] {
       (r.holes_played === 9 || r.holes_played === 18) &&
       r.tee_rating !== null &&
       !!r.tee_slope &&
-      Number.isInteger(r.total_score),
+      Number.isInteger(r.total_score) &&
+      roundIsConsistent(r),
   );
 }
 
@@ -343,4 +348,25 @@ export function handicap(rounds: RoundDict[], courses: CourseDict[], opts: Handi
     (x) => x.diff,
   );
   return { index, progress, differentials };
+}
+
+/** Largest total_score vs hole-score-sum gap kept out of the "inconsistent" bucket (see roundIsConsistent). */
+export const SCORE_SUM_TOLERANCE = 5;
+
+/**
+ * Whether a stored round's numbers agree enough to count: hole scores (when
+ * present) must cover holes_played holes, and total_score must be within
+ * SCORE_SUM_TOLERANCE of their sum. Rounds that fail are left out of the
+ * handicap instead of becoming an absurd differential (adjusted gross =
+ * total - excess of the hole scores, so a total far below its own hole
+ * scores goes negative; a 9-hole total filed as 18 holes sits far under the
+ * rating). Small gaps stay: older rounds can carry a hand-corrected total
+ * and their numbers must not shift. New saves must match exactly (addRound).
+ */
+export function roundIsConsistent(r: RoundLike): boolean {
+  if (!truthyList(r.scores)) return true;
+  const nums = r.scores.filter(isNumberScore);
+  if (!nums.length) return true;
+  if (nums.length !== r.holes_played) return false;
+  return Math.abs(nums.reduce((a, b) => a + b, 0) - (r.total_score ?? 0)) <= SCORE_SUM_TOLERANCE;
 }

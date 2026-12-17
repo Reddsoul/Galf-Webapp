@@ -14,3 +14,4 @@ thoughts/
 !test/fixtures/*.db
 *.bak
 *.log
+qa-data/

@@ -14,7 +14,8 @@
     "start": "node dist/server/main.js",
     "check": "biome check .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p client/tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "qa": "bash scripts/qa.sh"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

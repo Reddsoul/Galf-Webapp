@@ -37,7 +37,8 @@ const round = (over: Record<string, unknown> = {}) => ({
   total_score: 85,
   holes_choice: "full_18",
   holes_played: 18,
-  scores: PARS.map((p) => p + 1),
+  // hole scores must sum to total_score (85): five pars, then bogeys
+  scores: PARS.map((p, i) => (i < 5 ? p : p + 1)),
   is_serious: true,
   date: "2026-06-01 09:00",
   ...over,
