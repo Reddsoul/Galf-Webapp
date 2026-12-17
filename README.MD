@@ -194,13 +194,14 @@ An isolated copy for reproducing bugs: its own data dir (`./qa-data`, gitignored
 ```bash
 npm run qa                        # run on ./qa-data
 npm run qa -- --fresh             # wipe ./qa-data first
+npm run qa -- --seed              # wipe, then load synthetic rounds incl. bad-differential rows
 npm run qa -- --from copy.db      # start from a COPY of a DB file
 QA_PORT=5005 QA_DATA=/tmp/qa npm run qa
 ```
 
 The script refuses prod ports (5002/5003) and any data dir or `--from` file under `/Volumes/docker`; export a copy of the prod DB by hand first. Never point it at the live volume.
 
-**Bad rounds.** A round whose total disagrees with its hole scores, or whose hole count disagrees with `holes_played`, gives an absurd differential. New saves are rejected; old rows are skipped by the handicap. To find them in a copy: `sqlite3 -readonly copy.db < scripts/find-bad-rounds.sql`. To flag them (dry run by default, reversible, no deletes): `npx tsx scripts/repair-bad-rounds.ts copy.db [--apply | --revert repair-log.json]`.
+**Bad rounds.** A round whose total disagrees with its hole scores, or whose hole count disagrees with `holes_played`, gives an absurd differential. New saves are rejected; old rows are skipped by the handicap. `--seed` writes four such rows (notes start with `BAD:`) straight to the DB so you can compare branches: on old code the index is dragged negative, on this branch they are skipped. To find them in a copy: `sqlite3 -readonly copy.db < scripts/find-bad-rounds.sql`. To flag them (dry run by default, reversible, no deletes): `npx tsx scripts/repair-bad-rounds.ts copy.db [--apply | --revert repair-log.json]`.
 
 ---
 
