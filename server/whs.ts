@@ -192,7 +192,8 @@ function pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
   for (const r of rounds9) {
     const choice = r.holes_choice;
     if (choice !== "front_9" && choice !== "back_9") continue;
-    const k = JSON.stringify([r.course_name, r.tee_color]);
+    // 9-hole (<50) and 18-hole (>=50) ratings never pair: summing them gives an impossible rating
+    const k = JSON.stringify([r.course_name, r.tee_color, r.tee_rating! < 50]);
     if (!buckets.has(k)) buckets.set(k, { key: [r.course_name, r.tee_color], front: [], back: [] });
     buckets.get(k)![choice === "front_9" ? "front" : "back"].push(r);
   }
@@ -234,7 +235,8 @@ function eligibleRounds(all: RoundDict[], simInHandicap: boolean): RoundDict[] {
       (r.holes_played === 9 || r.holes_played === 18) &&
       r.tee_rating !== null &&
       !!r.tee_slope &&
-      Number.isInteger(r.total_score),
+      Number.isInteger(r.total_score) &&
+      roundIsConsistent(r),
   );
 }
 
@@ -343,4 +345,25 @@ export function handicap(rounds: RoundDict[], courses: CourseDict[], opts: Handi
     (x) => x.diff,
   );
   return { index, progress, differentials };
+}
+
+/** Largest total_score vs hole-score-sum gap kept out of the "inconsistent" bucket (see roundIsConsistent). */
+export const SCORE_SUM_TOLERANCE = 5;
+
+/**
+ * Whether a stored round's numbers agree enough to count: hole scores (when
+ * present) must cover holes_played holes, and total_score must be within
+ * SCORE_SUM_TOLERANCE of their sum. Rounds that fail are left out of the
+ * handicap instead of becoming an absurd differential (adjusted gross =
+ * total - excess of the hole scores, so a total far below its own hole
+ * scores goes negative; a 9-hole total filed as 18 holes sits far under the
+ * rating). Small gaps stay: older rounds can carry a hand-corrected total
+ * and their numbers must not shift. New saves must match exactly (addRound).
+ */
+export function roundIsConsistent(r: RoundLike): boolean {
+  if (!truthyList(r.scores)) return true;
+  const nums = r.scores.filter(isNumberScore);
+  if (!nums.length) return true;
+  if (nums.length !== r.holes_played) return false;
+  return Math.abs(nums.reduce((a, b) => a + b, 0) - (r.total_score ?? 0)) <= SCORE_SUM_TOLERANCE;
 }

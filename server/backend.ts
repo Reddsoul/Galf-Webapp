@@ -408,6 +408,41 @@ export class GolfBackend {
     );
   }
 
+  /**
+   * Hole scores must describe the round being saved: whole numbers 1-20, only
+   * on the holes the choice covers, one per hole played, summing to
+   * total_score. A mismatch used to save fine and gave an absurd negative
+   * differential (adjusted gross = total - excess of the hole scores).
+   * An empty list is a total-only round.
+   */
+  private static checkScores(
+    scores: unknown[],
+    total: number,
+    holesPlayed: number,
+    h0: number,
+    h1: number,
+    nHoles: number,
+  ): void {
+    if (!scores.length) {
+      if (total < holesPlayed) throw new ClientError("Invalid total_score");
+      return;
+    }
+    if (scores.length > nHoles) throw new ClientError(`Too many scores: ${scores.length} for a ${nHoles}-hole course`);
+    let count = 0;
+    let sum = 0;
+    scores.forEach((v, i) => {
+      if (v === null || v === undefined) return;
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 20) {
+        throw new ClientError(`Hole ${i + 1}: score must be a whole number 1-20`);
+      }
+      if (i < h0 || i >= h1) throw new ClientError(`Hole ${i + 1}: outside the holes played`);
+      count += 1;
+      sum += v;
+    });
+    if (count !== holesPlayed) throw new ClientError(`Scores cover ${count} holes but holes_played is ${holesPlayed}`);
+    if (sum !== total) throw new ClientError(`total_score ${total} does not match the hole scores (${sum})`);
+  }
+
   addRound(rd: JsonObj): void {
     const course = this.getCourseByName(get(rd, "course_name"));
     if (!course) throw new ClientError(`Course not found: ${asText(get(rd, "course_name"))}`);
@@ -423,12 +458,23 @@ export class GolfBackend {
     if (!["full_18", "front_9", "back_9"].includes(holesChoice)) {
       throw new ClientError(`Invalid holes_choice: ${asText(holesChoice)}`);
     }
-    const holesPlayed = get(rd, "holes_played", 18);
+    const pars = course.pars;
+    // Hole range each choice covers on this course (a 9-hole course has no back 9).
+    const [h0, h1] =
+      holesChoice === "front_9"
+        ? [0, Math.min(9, pars.length)]
+        : holesChoice === "back_9"
+          ? [9, Math.min(18, pars.length)]
+          : [0, pars.length];
+    const holesPlayed = get(rd, "holes_played", h1 - h0);
     if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18))
       throw new ClientError("Invalid holes_played");
+    if (holesPlayed !== h1 - h0) {
+      throw new ClientError(`holes_played ${holesPlayed} does not match ${holesChoice} (${h1 - h0} holes on this course)`);
+    }
     const scores = truthy(get(rd, "scores")) ? get(rd, "scores") : [];
     if (!Array.isArray(scores)) throw new ClientError("scores must be a list");
-    const pars = course.pars;
+    GolfBackend.checkScores(scores, total, holesPlayed, h0, h1, pars.length);
     const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
     let par: number;
     if (holesChoice === "front_9") par = sum(pars.slice(0, 9));
