@@ -26,7 +26,7 @@ NAS_DOCKER="${GALF_NAS_DOCKER:-sudo /usr/local/bin/docker}"
 # Whitelist of what gets synced.
 SYNC_DIRS_DELETE=(server client scripts)   # --delete allowed (stale .ts would break tsc)
 SYNC_DIRS_KEEP=(templates)                 # never deleted
-SYNC_FILES=(package.json package-lock.json tsconfig.json Dockerfile docker-compose.yml
+SYNC_FILES=(package.json package-lock.json tsconfig.json tsconfig.build.json Dockerfile docker-compose.yml
             .dockerignore .gitignore AGENTS.md MANUAL.md README.MD LICENSE)
 LEGACY_PY=(Backend.py app.py models.py ocr_llm.py scorecard_ocr.py requirements.txt __pycache__)
 
@@ -60,6 +60,96 @@ SRC="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -f "$SRC/package.json" ] && [ -f "$SRC/server/main.ts" ] && grep -q '"name": "galf"' "$SRC/package.json" \
   || die "SRC $SRC is not the Galf TypeScript repo"
 
+# ---- build-input coverage check ------------------------------------------------
+# Every file the NAS image build needs must be in the whitelist above, or the
+# build fails there (e.g. tsc -p tsconfig.build.json: TS5058). Runs in dry-run
+# and --apply, before anything is written. Reads only the repo (SRC).
+covered() { # $1 = repo-relative path; 0 if a sync rule delivers it
+  local p="$1" x
+  for x in "${SYNC_FILES[@]}"; do [ "$p" = "$x" ] && return 0; done
+  for x in "${SYNC_DIRS_DELETE[@]}" "${SYNC_DIRS_KEEP[@]}"; do
+    case "$p" in "$x"|"$x"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+norm_path() { # strip leading ./ and collapse dir/.. segments (bash 3.2 safe)
+  local p="$1" q
+  p="$(printf '%s' "$p" | sed -e 's#^\./##' -e 's#/\./#/#g')"
+  while :; do
+    q="$(printf '%s' "$p" | sed -E 's#(^|/)[^/.][^/]*/\.\./#\1#')"
+    [ "$q" = "$p" ] && break
+    p="$q"
+  done
+  printf '%s' "$p"
+}
+
+check_build_inputs() {
+  local need="$WORK/need" cfgs="$WORK/cfgs" seen="$WORK/seen" missing=0
+  : > "$need"; : > "$cfgs"; : > "$seen"
+
+  # 1. Dockerfile COPY sources. Context COPYs: all but the last arg. `COPY --from=build /app/X`
+  #    (build stage, built from the context): X. "." (COPY . .) is the whole context: skipped.
+  #    dist and node_modules are build output, not synced.
+  grep -E '^[[:space:]]*COPY[[:space:]]' "$SRC/Dockerfile" | while IFS= read -r line; do
+    set -- $line; shift
+    from=""; args=()
+    for a in "$@"; do
+      case "$a" in --from=*) from="${a#--from=}" ;; --*) ;; *) args+=("$a") ;; esac
+    done
+    [ "${#args[@]}" -ge 2 ] || continue
+    last=$(( ${#args[@]} - 1 ))
+    for ((i = 0; i < last; i++)); do
+      a="${args[$i]}"
+      if [ -n "$from" ]; then
+        case "$a" in /app/*) a="${a#/app/}" ;; *) continue ;; esac
+      fi
+      case "$a" in .|./|dist|dist/*|node_modules|node_modules/*) continue ;; esac
+      printf '%s\n' "${a%/}" >> "$need"
+    done
+  done
+
+  # 2. config files named in package.json scripts (tsc -p X, --project X, any *.json path)
+  sed -n '/"scripts"[[:space:]]*:[[:space:]]*{/,/^[[:space:]]*}/p' "$SRC/package.json" \
+    | grep -oE '[A-Za-z0-9_./-]+\.json' >> "$cfgs" || true
+  # 3. the tsconfigs typecheck/build use directly
+  printf '%s\n' tsconfig.json client/tsconfig.json >> "$cfgs"
+
+  # 4. follow extends / references chains (relative paths only), breadth-first
+  local cfg dir ref t
+  while [ -s "$cfgs" ]; do
+    cfg="$(head -n 1 "$cfgs")"; sed -i.bak 1d "$cfgs"; rm -f "$cfgs.bak"
+    cfg="$(norm_path "$cfg")"
+    grep -qxF "$cfg" "$seen" && continue
+    printf '%s\n' "$cfg" >> "$seen"; printf '%s\n' "$cfg" >> "$need"
+    [ -f "$SRC/$cfg" ] || continue
+    case "$cfg" in tsconfig*.json|*/tsconfig*.json) ;; *) continue ;; esac
+    dir="$(dirname "$cfg")"; [ "$dir" = . ] && dir=""
+    { grep -oE '"extends"[[:space:]]*:[[:space:]]*"[^"]+"' "$SRC/$cfg" | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/'
+      grep -oE '"path"[[:space:]]*:[[:space:]]*"[^"]+"' "$SRC/$cfg" | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/'
+    } | while IFS= read -r ref; do
+      case "$ref" in ./*|../*) ;; *) continue ;; esac
+      t="$(norm_path "${dir:+$dir/}$ref")"
+      if [ -d "$SRC/$t" ]; then t="$t/tsconfig.json"
+      elif [ ! -f "$SRC/$t" ] && [ -f "$SRC/$t.json" ]; then t="$t.json"; fi
+      printf '%s\n' "$t" >> "$cfgs"
+    done || true   # grep finding no extends/references is normal
+  done
+
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ ! -e "$SRC/$f" ]; then
+      printf 'ERROR: build input %s is referenced but does not exist in the repo\n' "$f" >&2; missing=1
+    elif ! covered "$f"; then
+      printf 'ERROR: build input %s is NOT covered by the sync whitelist (add to SYNC_FILES/SYNC_DIRS in scripts/sync.sh)\n' "$f" >&2
+      missing=1
+    fi
+  done < <(LC_ALL=C sort -u "$need")
+  [ "$missing" -eq 0 ] || die "sync whitelist is missing build inputs; the NAS docker build would fail"
+  info "check   : all $(LC_ALL=C sort -u "$need" | grep -c .) build inputs (Dockerfile COPY, package.json scripts, tsconfig chains) are in the sync whitelist"
+}
+
 # ---- destination guards ----------------------------------------------------
 [ -d "$DEST" ] || die "DEST $DEST does not exist (NAS unmounted?)"
 DEST="$(cd -P "$DEST" && pwd)"
@@ -91,6 +181,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/galf-sync.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 EXCLUDES="$WORK/excludes"
 printf '%s\n' "${PROTECT_PATTERNS[@]}" > "$EXCLUDES"
+
+check_build_inputs
 
 # Staged copy of docker-compose.yml with the prod port (repo file stays on the dev port).
 STAGE="$WORK/stage"; mkdir -p "$STAGE"
