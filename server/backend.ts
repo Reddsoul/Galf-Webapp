@@ -470,7 +470,9 @@ export class GolfBackend {
     if (!Number.isInteger(holesPlayed) || !(holesPlayed >= 1 && holesPlayed <= 18))
       throw new ClientError("Invalid holes_played");
     if (holesPlayed !== h1 - h0) {
-      throw new ClientError(`holes_played ${holesPlayed} does not match ${holesChoice} (${h1 - h0} holes on this course)`);
+      throw new ClientError(
+        `holes_played ${holesPlayed} does not match ${holesChoice} (${h1 - h0} holes on this course)`,
+      );
     }
     const scores = truthy(get(rd, "scores")) ? get(rd, "scores") : [];
     if (!Array.isArray(scores)) throw new ClientError("scores must be a list");

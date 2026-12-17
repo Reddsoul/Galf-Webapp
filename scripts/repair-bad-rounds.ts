@@ -36,17 +36,27 @@ const logFile = path.join(path.dirname(real), "repair-log.json");
 if (revertIdx >= 0) {
   const ids: number[] = JSON.parse(fs.readFileSync(args[revertIdx + 1], "utf8")).ids;
   const db = new Database(real);
-  const n = db.transaction(() => ids.map((id) => db.prepare("UPDATE rounds SET is_serious = 1 WHERE id = ?").run(id).changes).reduce((a, b) => a + b, 0))();
+  const n = db.transaction(() =>
+    ids
+      .map((id) => db.prepare("UPDATE rounds SET is_serious = 1 WHERE id = ?").run(id).changes)
+      .reduce((a, b) => a + b, 0),
+  )();
   console.log(`reverted ${n} round(s)`);
   process.exit(0);
 }
 
 const db = new Database(real, { readonly: !apply });
 const rows = db.prepare("SELECT * FROM rounds WHERE is_serious = 1").all() as any[];
-const bad = rows.filter((r) =>
-  !roundIsConsistent({ scores: JSON.parse(r.scores || "[]"), holes_played: r.holes_played, total_score: r.total_score }),
+const bad = rows.filter(
+  (r) =>
+    !roundIsConsistent({
+      scores: JSON.parse(r.scores || "[]"),
+      holes_played: r.holes_played,
+      total_score: r.total_score,
+    }),
 );
-for (const r of bad) console.log(`id ${r.id} ${r.date} ${r.course_name} total=${r.total_score} holes=${r.holes_played}`);
+for (const r of bad)
+  console.log(`id ${r.id} ${r.date} ${r.course_name} total=${r.total_score} holes=${r.holes_played}`);
 console.log(`${bad.length} round(s) ${apply ? "flagged" : "would be flagged"} (is_serious -> 0)`);
 if (apply && bad.length) {
   const bak = `${real}.bak-repair-${Date.now()}`;

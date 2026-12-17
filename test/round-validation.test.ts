@@ -49,7 +49,7 @@ function scoresFor(holes: number[], per: number | ((i: number) => number)): (num
 const sum = (a: (number | null)[]) => a.reduce<number>((s, v) => s + (v ?? 0), 0);
 
 function round(over: Record<string, unknown> = {}): Record<string, unknown> {
-  const scores = (over.scores as (number | null)[] | undefined) ?? scoresFor(ALL, (i) => PARS[i] + 1);
+  const scores = (over.scores as (number | null)[] | undefined) ?? scoresFor(ALL, (i) => (PARS[i] ?? 4) + 1);
   return {
     course_name: "C",
     tee_color: "White",
@@ -90,7 +90,7 @@ function normalRounds() {
 
 describe("addRound rejects rounds that would poison the handicap", () => {
   it("total_score that does not equal the hole scores", () => {
-    const scores = scoresFor(ALL, (i) => PARS[i] + 1);
+    const scores = scoresFor(ALL, (i) => (PARS[i] ?? 4) + 1);
     scores[0] = 9; // hole scores now sum to 94; total typed as 85
     expect(() => be.addRound(round({ scores, total_score: 85 }))).toThrow(/total_score/i);
   });
@@ -155,8 +155,24 @@ describe("rows already in the DB cannot poison the index", () => {
 
   it("a 9-hole rating (<50) never pairs with an 18-hole rating (>=50)", () => {
     normalRounds();
-    seed({ scores: scoresFor(FRONT, 5), holes_played: 9, holes_choice: "front_9", total_score: 45, tee_color: "Nine", tee_rating: 35.6, date: "2026-02-01 10:00" });
-    seed({ scores: scoresFor(BACK, 5), holes_played: 9, holes_choice: "back_9", total_score: 45, tee_color: "Nine", tee_rating: 71.2, date: "2026-02-02 10:00" });
+    seed({
+      scores: scoresFor(FRONT, 5),
+      holes_played: 9,
+      holes_choice: "front_9",
+      total_score: 45,
+      tee_color: "Nine",
+      tee_rating: 35.6,
+      date: "2026-02-01 10:00",
+    });
+    seed({
+      scores: scoresFor(BACK, 5),
+      holes_played: 9,
+      holes_choice: "back_9",
+      total_score: 45,
+      tee_color: "Nine",
+      tee_rating: 71.2,
+      date: "2026-02-02 10:00",
+    });
     const diffs = be.getScoreDifferentials();
     expect(diffs.every((d) => d.diff > 0)).toBe(true);
     expect(diffs).toHaveLength(4);
@@ -164,8 +180,24 @@ describe("rows already in the DB cannot poison the index", () => {
 
   it("a valid front+back pair still counts as one 18", () => {
     normalRounds();
-    seed({ scores: scoresFor(FRONT, 5), holes_played: 9, holes_choice: "front_9", total_score: 45, tee_color: "Nine", tee_rating: 35.6, date: "2026-02-01 10:00" });
-    seed({ scores: scoresFor(BACK, 5), holes_played: 9, holes_choice: "back_9", total_score: 45, tee_color: "Nine", tee_rating: 35.6, date: "2026-02-02 10:00" });
+    seed({
+      scores: scoresFor(FRONT, 5),
+      holes_played: 9,
+      holes_choice: "front_9",
+      total_score: 45,
+      tee_color: "Nine",
+      tee_rating: 35.6,
+      date: "2026-02-01 10:00",
+    });
+    seed({
+      scores: scoresFor(BACK, 5),
+      holes_played: 9,
+      holes_choice: "back_9",
+      total_score: 45,
+      tee_color: "Nine",
+      tee_rating: 35.6,
+      date: "2026-02-02 10:00",
+    });
     expect(be.getScoreDifferentials()).toHaveLength(5);
   });
 });
