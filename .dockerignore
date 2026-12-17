@@ -11,3 +11,4 @@ dist/
 .odysseus*
 .sync-backups/
 legacy-python/
+qa-data/
