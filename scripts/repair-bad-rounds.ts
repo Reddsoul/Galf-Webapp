@@ -34,7 +34,12 @@ if (real.startsWith("/Volumes/docker") || /\/Galf\/data\//.test(real)) {
 const logFile = path.join(path.dirname(real), "repair-log.json");
 
 if (revertIdx >= 0) {
-  const ids: number[] = JSON.parse(fs.readFileSync(args[revertIdx + 1], "utf8")).ids;
+  const logArg = args[revertIdx + 1];
+  if (!logArg) {
+    console.error("--revert needs the repair-log.json path");
+    process.exit(2);
+  }
+  const ids: number[] = JSON.parse(fs.readFileSync(logArg, "utf8")).ids;
   const db = new Database(real);
   const n = db.transaction(() =>
     ids
