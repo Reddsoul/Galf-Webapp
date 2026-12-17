@@ -153,7 +153,7 @@ describe("rows already in the DB cannot poison the index", () => {
     expect(be.getScoreDifferentials()).toHaveLength(4);
   });
 
-  it("a 9-hole rating (<50) never pairs with an 18-hole rating (>=50)", () => {
+  it("a 9-hole-rated half paired with an 18-hole-rated half uses the 18-hole rating, not their sum", () => {
     normalRounds();
     seed({
       scores: scoresFor(FRONT, 5),
@@ -174,8 +174,9 @@ describe("rows already in the DB cannot poison the index", () => {
       date: "2026-02-02 10:00",
     });
     const diffs = be.getScoreDifferentials();
+    expect(diffs).toHaveLength(5);
+    // 90 vs a 71.2 rating is positive; vs the 106.8 sum it was about -15
     expect(diffs.every((d) => d.diff > 0)).toBe(true);
-    expect(diffs).toHaveLength(4);
   });
 
   it("a valid front+back pair still counts as one 18", () => {

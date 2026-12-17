@@ -9,7 +9,7 @@
 --   total_vs_sum     total_score is more than 5 off the sum of the hole scores
 --                    (the app now leaves both kinds out of the handicap)
 --   mixed_rating     9-hole (<50) and 18-hole (>=50) rating on the same course+tee
---                    (the app no longer pairs those)
+--                    (the old code summed them into a ~105 rating; now paired at the 18-hole rating)
 -- est_diff is 113*(total-rating)/slope; rounds in the bad set usually show a
 -- large negative est_diff.
 WITH r AS (

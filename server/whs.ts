@@ -192,8 +192,7 @@ function pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
   for (const r of rounds9) {
     const choice = r.holes_choice;
     if (choice !== "front_9" && choice !== "back_9") continue;
-    // 9-hole (<50) and 18-hole (>=50) ratings never pair: summing them gives an impossible rating
-    const k = JSON.stringify([r.course_name, r.tee_color, r.tee_rating! < 50]);
+    const k = JSON.stringify([r.course_name, r.tee_color]);
     if (!buckets.has(k)) buckets.set(k, { key: [r.course_name, r.tee_color], front: [], back: [] });
     buckets.get(k)![choice === "front_9" ? "front" : "back"].push(r);
   }
@@ -204,10 +203,14 @@ function pairNineHoles(rounds9: RoundDict[]): PairedRound[] {
     for (let i = 0; i < Math.min(fronts.length, backs.length); i++) {
       const f = nth(fronts, i);
       const bk = nth(backs, i);
-      // If individual rating < 50 it's already a 9-hole rating (sum both
-      // halves). If >= 50 it's the full 18-hole rating stored per half.
-      const r = f.tee_rating!;
-      const combined = r < 50 ? r + bk.tee_rating! : r;
+      // A rating < 50 is a 9-hole rating (halves sum); >= 50 is the full
+      // 18-hole rating stored per half. Older rounds hold the first kind,
+      // newer ones the second, so a pair can mix them: use the 18-hole
+      // rating then. Summing 9-hole + 18-hole gave a ~105 rating and a
+      // negative differential.
+      const rf = f.tee_rating!;
+      const rb = bk.tee_rating!;
+      const combined = rf >= 50 ? rf : rb >= 50 ? rb : rf + rb;
       const fd = f.date || "";
       const bd = bk.date || "";
       paired.push({
